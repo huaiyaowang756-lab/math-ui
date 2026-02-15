@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
-  Card, Select, Input, InputNumber, Button, Space, Typography,
+  Card, Select, Input, InputNumber, Button, Space, Typography, message, Image,
 } from 'antd';
-import { PlusOutlined, EditOutlined, DeleteOutlined, CheckOutlined } from '@ant-design/icons';
+import { PlusOutlined, DeleteOutlined, CheckOutlined, PictureOutlined } from '@ant-design/icons';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import ContentBlock from './ContentBlock';
+import { recognizeFormulaImage } from '../api';
 
 const { Text } = Typography;
 
@@ -16,16 +17,84 @@ const SECTION_KEYS = [
   { key: 'detailedSolution', label: '【详解】' },
 ];
 
-const BLOCK_TYPE_LABELS = { text: '文本', latex: '公式', image: '图片', svg: 'SVG' };
-
 /** 单个内容块：展示态（扁平可点）或编辑态（原地输入+预览） */
-function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, assetBaseUrl }) {
+function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, onCancel, assetBaseUrl }) {
   const isTextOrLatex = block.type === 'text' || block.type === 'latex';
   const isImage = block.type === 'image' || block.type === 'svg';
+  const formulaUploadRef = useRef(null);
+  const formulaPreviewUrlRef = useRef(null);
+  const [uploadingFormula, setUploadingFormula] = useState(false);
+  const [formulaPreviewUrl, setFormulaPreviewUrl] = useState(null);
 
-  // 展示态：扁平块 + 编辑入口
+  useEffect(() => () => {
+    if (formulaPreviewUrlRef.current) {
+      URL.revokeObjectURL(formulaPreviewUrlRef.current);
+      formulaPreviewUrlRef.current = null;
+    }
+  }, []);
+
+  const recognizeAndSetFormula = async (file) => {
+    if (!file) return;
+    if (formulaPreviewUrlRef.current) {
+      URL.revokeObjectURL(formulaPreviewUrlRef.current);
+      formulaPreviewUrlRef.current = null;
+    }
+    formulaPreviewUrlRef.current = URL.createObjectURL(file);
+    setFormulaPreviewUrl(formulaPreviewUrlRef.current);
+    setUploadingFormula(true);
+    try {
+      const res = await recognizeFormulaImage(file);
+      if (res?.latex) {
+        onChange({ ...block, content: res.latex });
+        message.success('公式识别成功');
+      } else {
+        message.error(res?.error || '公式识别失败');
+      }
+    } catch (err) {
+      message.error(err.response?.data?.error || '上传识别失败');
+    } finally {
+      setUploadingFormula(false);
+    }
+  };
+
+  const handleFormulaImageUpload = (e) => {
+    const file = e?.target?.files?.[0];
+    if (!file) return;
+    const name = (file.name || '').toLowerCase();
+    if (!['.png', '.jpg', '.jpeg'].some((ext) => name.endsWith(ext))) {
+      message.warning('请选择 PNG、JPG、JPEG 格式的图片');
+      e.target.value = '';
+      return;
+    }
+    recognizeAndSetFormula(file);
+    e.target.value = '';
+  };
+
+  const handlePasteFormulaImage = (e) => {
+    if (block.type !== 'latex' || uploadingFormula) return;
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.kind === 'file' && item.type.indexOf('image/') === 0) {
+        const file = item.getAsFile();
+        if (file) {
+          e.preventDefault();
+          e.stopPropagation();
+          recognizeAndSetFormula(file);
+        }
+        return;
+      }
+    }
+  };
+
+  // 展示态：扁平块 + 编辑入口；换行节点不渲染，仅占位使后续节点新起一行
   if (!isActive) {
-    const isEmpty = isTextOrLatex ? !(block.content || '').trim() : !(block.url || '').trim();
+    const rawContent = block.content || '';
+    const isNewlineNode = isTextOrLatex && (rawContent === '\n' || rawContent === '\r\n' || (rawContent.trim() === '' && /\n/.test(rawContent)));
+    if (isNewlineNode) {
+      return <br className="inline-edit-block-newline-only" aria-hidden />;
+    }
+    const isEmpty = isTextOrLatex ? !rawContent.trim() : !(block.url || '').trim();
     return (
       <span
         className="inline-edit-block display"
@@ -41,27 +110,71 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
             <ContentBlock block={block} assetBaseUrl={assetBaseUrl} />
           )}
         </span>
-        <span className="inline-edit-block-badge" title="点击编辑">
-          {BLOCK_TYPE_LABELS[block.type] || block.type}
-          <EditOutlined style={{ marginLeft: 4, fontSize: 12 }} />
-        </span>
       </span>
     );
   }
 
-  // 编辑态：原地替换为输入 + 底部预览
+  // 编辑态：原地替换为输入 + 底部预览（公式支持上传截图识别）
   return (
     <span className="inline-edit-block editing">
       {isTextOrLatex && (
-        <div className="inline-edit-block-editor">
+        <div
+          className="inline-edit-block-editor"
+          onPaste={block.type === 'latex' ? handlePasteFormulaImage : undefined}
+        >
           <Input.TextArea
             value={block.content || ''}
             onChange={(e) => onChange({ ...block, content: e.target.value })}
-            placeholder={block.type === 'latex' ? 'LaTeX 公式' : '文本'}
+            placeholder={block.type === 'latex' ? 'LaTeX 公式，或直接粘贴截图 (Ctrl+V)' : '文本'}
             rows={block.type === 'latex' ? 2 : 3}
             autoFocus
             style={{ fontFamily: block.type === 'latex' ? 'monospace' : undefined }}
           />
+          {block.type === 'latex' && (
+            <div style={{ marginTop: 8 }}>
+              <input
+                ref={formulaUploadRef}
+                type="file"
+                accept=".png,.jpg,.jpeg,image/png,image/jpeg"
+                style={{ display: 'none' }}
+                onChange={handleFormulaImageUpload}
+              />
+              <Space align="center" wrap>
+                <Button
+                  size="small"
+                  icon={<PictureOutlined />}
+                  loading={uploadingFormula}
+                  onClick={() => formulaUploadRef.current?.click()}
+                >
+                  上传公式截图
+                </Button>
+                {formulaPreviewUrl && (
+                  <span
+                    className="formula-screenshot-preview"
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: 4,
+                      border: '1px solid #e5e7eb',
+                      borderRadius: 6,
+                      background: '#fff',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <Image
+                      src={formulaPreviewUrl}
+                      alt="公式截图"
+                      style={{ maxWidth: 120, maxHeight: 64, objectFit: 'contain', display: 'block' }}
+                      preview={{ mask: '点击查看大图' }}
+                    />
+                  </span>
+                )}
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  支持粘贴截图 (Ctrl+V / Cmd+V) 或点击上传，识别为 LaTeX
+                </Text>
+              </Space>
+            </div>
+          )}
           {block.type === 'latex' && (block.content || '').trim() && (
             <div className="inline-edit-block-preview">
               <Text type="secondary" style={{ fontSize: 12 }}>预览：</Text>
@@ -107,6 +220,11 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
         <Button size="small" type="primary" icon={<CheckOutlined />} onClick={onDone}>
           完成
         </Button>
+        {onCancel && (
+          <Button size="small" onClick={onCancel}>
+            取消
+          </Button>
+        )}
         <Button size="small" danger icon={<DeleteOutlined />} onClick={onRemove}>
           删除
         </Button>
@@ -155,12 +273,24 @@ function draftFromQuestion(question) {
 export function QuestionCardInlineEdit({ question, onSave, onCancel }) {
   const [draft, setDraft] = useState(() => draftFromQuestion(question));
   const [activeBlock, setActiveBlock] = useState(null); // { sectionKey, index }
+  const [originalBlockSnapshot, setOriginalBlockSnapshot] = useState(null); // 进入编辑时的块快照，用于取消恢复
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     setDraft(draftFromQuestion(question));
     setActiveBlock(null);
+    setOriginalBlockSnapshot(null);
   }, [question?.id]);
+
+  useEffect(() => {
+    if (activeBlock) {
+      const arr = draft[activeBlock.sectionKey] || [];
+      const b = arr[activeBlock.index];
+      setOriginalBlockSnapshot(b ? JSON.parse(JSON.stringify(b)) : null);
+    } else {
+      setOriginalBlockSnapshot(null);
+    }
+  }, [activeBlock?.sectionKey, activeBlock?.index]);
 
   const updateBlock = (sectionKey, index, block) => {
     setDraft((prev) => {
@@ -177,6 +307,15 @@ export function QuestionCardInlineEdit({ question, onSave, onCancel }) {
       return { ...prev, [sectionKey]: arr };
     });
     setActiveBlock(null);
+    setOriginalBlockSnapshot(null);
+  };
+
+  const handleCancelBlock = () => {
+    if (activeBlock && originalBlockSnapshot) {
+      updateBlock(activeBlock.sectionKey, activeBlock.index, originalBlockSnapshot);
+    }
+    setActiveBlock(null);
+    setOriginalBlockSnapshot(null);
   };
 
   const addBlock = (sectionKey) => {
@@ -253,6 +392,7 @@ export function QuestionCardInlineEdit({ question, onSave, onCancel }) {
                   onChange={(b) => updateBlock(key, i, b)}
                   onRemove={() => removeBlock(key, i)}
                   onDone={() => setActiveBlock(null)}
+                  onCancel={handleCancelBlock}
                   assetBaseUrl={assetBaseUrl}
                 />
               ))}

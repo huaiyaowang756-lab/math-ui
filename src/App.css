@@ -71,6 +71,7 @@
 
 .question-body .content-blocks {
   display: inline;
+  white-space: pre-line; /* 换行节点与文本中的 \n 正确换行 */
 }
 
 .question-section {
@@ -173,6 +174,16 @@
   border-color: #4f46e5;
   background: #eef2ff;
 }
+/* 换行节点：不渲染内容与边框，仅使后续节点新起一行 */
+.inline-edit-block-newline-only {
+  display: block;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  user-select: none;
+  pointer-events: none;
+}
 .inline-edit-block-content {
   display: inline;
   font-size: inherit;
@@ -213,6 +224,7 @@
 }
 .inline-edit-section .inline-edit-blocks {
   display: inline;
+  white-space: pre-line; /* 题目编辑时换行节点换行显示 */
 }
 .question-card-inline-edit .inline-edit-section .section-label {
   display: block;

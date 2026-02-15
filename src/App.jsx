@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { Layout, Menu, theme, ConfigProvider } from 'antd';
 import {
-  UploadOutlined, UnorderedListOutlined, BookOutlined,
+  UploadOutlined, UnorderedListOutlined, BookOutlined, ApartmentOutlined,
 } from '@ant-design/icons';
 import UploadPage from './pages/UploadPage';
 import PreviewPage from './pages/PreviewPage';
 import QuestionListPage from './pages/QuestionListPage';
+import KnowledgePage from './pages/KnowledgePage';
 import './App.css';
 
 const { Header, Sider, Content } = Layout;
@@ -18,11 +19,14 @@ function AppContent() {
   const menuItems = [
     { key: '/', icon: <UploadOutlined />, label: <Link to="/">上传试卷</Link> },
     { key: '/questions', icon: <UnorderedListOutlined />, label: <Link to="/questions">题目管理</Link> },
+    { key: '/knowledge', icon: <ApartmentOutlined />, label: <Link to="/knowledge">知识管理</Link> },
   ];
 
   // 当前选中的菜单项
   const selectedKey = location.pathname.startsWith('/questions')
     ? '/questions'
+    : location.pathname.startsWith('/knowledge')
+    ? '/knowledge'
     : location.pathname.startsWith('/preview')
     ? '/'
     : location.pathname;
@@ -58,6 +62,7 @@ function AppContent() {
             <Route path="/" element={<UploadPage />} />
             <Route path="/preview" element={<PreviewPage />} />
             <Route path="/questions" element={<QuestionListPage />} />
+            <Route path="/knowledge" element={<KnowledgePage />} />
           </Routes>
         </Content>
       </Layout>

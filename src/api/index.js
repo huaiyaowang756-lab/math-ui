@@ -74,4 +74,62 @@ export async function deleteBatch(ids) {
   return res.data;
 }
 
+/**
+ * 上传公式截图，识别为 LaTeX
+ * @param {File} file - 图片文件 (png/jpg/jpeg)
+ * @returns {Promise<{ latex: string }>}
+ */
+export async function recognizeFormulaImage(file) {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await api.post('/formula/recognize/', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 60000, // 公式识别可能较慢
+  });
+  return res.data;
+}
+
+// ---------- 知识管理 ----------
+/** 获取知识树（分类+节点） */
+export async function getKnowledgeTree() {
+  const res = await api.get('/knowledge/tree/');
+  return res.data;
+}
+
+/** 分类 */
+export async function listKnowledgeCategories() {
+  const res = await api.get('/knowledge/categories/');
+  return res.data;
+}
+export async function createKnowledgeCategory(data) {
+  const res = await api.post('/knowledge/categories/create/', data);
+  return res.data;
+}
+export async function updateKnowledgeCategory(id, data) {
+  const res = await api.put(`/knowledge/categories/${id}/update/`, data);
+  return res.data;
+}
+export async function deleteKnowledgeCategory(id) {
+  const res = await api.delete(`/knowledge/categories/${id}/delete/`);
+  return res.data;
+}
+
+/** 节点 */
+export async function listKnowledgeNodes(params) {
+  const res = await api.get('/knowledge/nodes/', { params });
+  return res.data;
+}
+export async function createKnowledgeNode(data) {
+  const res = await api.post('/knowledge/nodes/create/', data);
+  return res.data;
+}
+export async function updateKnowledgeNode(id, data) {
+  const res = await api.put(`/knowledge/nodes/${id}/update/`, data);
+  return res.data;
+}
+export async function deleteKnowledgeNode(id) {
+  const res = await api.delete(`/knowledge/nodes/${id}/delete/`);
+  return res.data;
+}
+
 export default api;
