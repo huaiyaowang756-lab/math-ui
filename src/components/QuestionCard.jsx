@@ -1,5 +1,5 @@
 import { Card, Tag, Space, Button, Popconfirm } from 'antd';
-import { DeleteOutlined, SaveOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { DeleteOutlined, SaveOutlined, CheckCircleOutlined, ShoppingCartOutlined } from '@ant-design/icons';
 import ContentBlock from './ContentBlock';
 
 const QUESTION_TYPE_MAP = {
@@ -36,6 +36,8 @@ function QuestionCard({
   editable = false,
   status,
   onSetOnline,
+  onAddToBasket,
+  inBasket = false,
 }) {
   const { index, questionType, questionBody, answer, analysis, detailedSolution } = question;
   const typeInfo = QUESTION_TYPE_MAP[questionType] || { label: questionType || '未知', color: 'default' };
@@ -88,6 +90,19 @@ function QuestionCard({
       <Popconfirm key="del" title="确定删除这道题？" onConfirm={onDelete} okText="删除" cancelText="取消">
         <Button type="text" danger icon={<DeleteOutlined />} size="small" />
       </Popconfirm>
+    );
+  }
+  if (onAddToBasket) {
+    extraButtons.push(
+      <Button
+        key="basket"
+        type={inBasket ? 'primary' : 'default'}
+        size="small"
+        icon={<ShoppingCartOutlined />}
+        onClick={() => onAddToBasket(question)}
+      >
+        {inBasket ? '已加入' : '加入试题篮'}
+      </Button>
     );
   }
 

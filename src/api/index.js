@@ -129,6 +129,20 @@ export async function recognizeFormulaUrl(imageUrl) {
   return res.data;
 }
 
+/**
+ * 导出选中题目为 Word 文档
+ * @param {string[]} ids - 题目 ID 列表
+ * @param {'teacher'|'student'|'normal'} mode - 导出模式
+ * @returns {Promise<Blob>} docx 文件 Blob
+ */
+export async function exportQuestions(ids, mode = 'teacher') {
+  const res = await api.post('/questions/export/', { ids, mode }, {
+    responseType: 'blob',
+    timeout: 120000,
+  });
+  return res.data;
+}
+
 // ---------- 知识管理 ----------
 /** 获取知识树（分类+节点） */
 export async function getKnowledgeTree() {

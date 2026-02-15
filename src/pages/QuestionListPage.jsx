@@ -1,12 +1,15 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Typography, Select, Space, Button, Pagination, Empty, Spin, Switch,
-  message, Card, Modal, Tag,
+  message, Card, Modal, Tag, Radio, Drawer, Checkbox, List,
 } from 'antd';
-import { DeleteOutlined, ReloadOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import {
+  DeleteOutlined, ReloadOutlined, CheckCircleOutlined,
+  DownloadOutlined, ShoppingCartOutlined, UpOutlined, DownOutlined,
+} from '@ant-design/icons';
 import QuestionCard from '../components/QuestionCard';
 import { QuestionCardEdit } from '../components/QuestionEditDrawer';
-import { listQuestions, deleteQuestion, deleteBatch, updateQuestion } from '../api';
+import { listQuestions, deleteQuestion, deleteBatch, updateQuestion, exportQuestions } from '../api';
 
 const { Title, Text } = Typography;
 
@@ -24,6 +27,19 @@ const STATUS_OPTIONS = [
   { value: 'online', label: '已上线' },
 ];
 
+const EXPORT_MODES = [
+  { value: 'teacher', label: '教师模式', desc: '每道题后附答案、分析、详解' },
+  { value: 'student', label: '学生模式', desc: '仅包含题干，不含答案' },
+  { value: 'normal', label: '普通模式', desc: '所有题目在前，参考答案统一附在最后' },
+];
+
+const QUESTION_TYPE_MAP = {
+  single_choice: { label: '单选题', color: 'blue' },
+  multiple_choice: { label: '多选题', color: 'purple' },
+  fill_blank: { label: '填空题', color: 'green' },
+  solution: { label: '解答题', color: 'orange' },
+};
+
 function QuestionListPage() {
   const [questions, setQuestions] = useState([]);
   const [total, setTotal] = useState(0);
@@ -36,6 +52,14 @@ function QuestionListPage() {
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showDetailed, setShowDetailed] = useState(false);
   const [editQuestionId, setEditQuestionId] = useState(null);
+
+  // ── 试题篮 ──
+  const [basket, setBasket] = useState([]); // [{id, question}, ...]
+  const [basketDrawerOpen, setBasketDrawerOpen] = useState(false);
+  const [basketSelectedIds, setBasketSelectedIds] = useState(new Set());
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+  const [exportMode, setExportMode] = useState('teacher');
+  const [exporting, setExporting] = useState(false);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -60,6 +84,7 @@ function QuestionListPage() {
     try {
       await deleteQuestion(id);
       message.success('删除成功');
+      setBasket((prev) => prev.filter((x) => x.id !== id));
       fetchData();
     } catch {
       message.error('删除失败');
@@ -79,6 +104,7 @@ function QuestionListPage() {
           if (ids.length > 0) {
             await deleteBatch(ids);
             message.success('删除成功');
+            setBasket([]);
             fetchData();
           }
         } catch {
@@ -98,14 +124,8 @@ function QuestionListPage() {
     }
   };
 
-  const handleEditSaved = (q) => {
-    setEditQuestionId(q.id);
-  };
-
-  const handleEditClose = () => {
-    setEditQuestionId(null);
-  };
-
+  const handleEditSaved = (q) => { setEditQuestionId(q.id); };
+  const handleEditClose = () => { setEditQuestionId(null); };
   const handleEditSave = async (q, payload) => {
     await updateQuestion(q.id, payload);
     message.success('保存成功');
@@ -113,43 +133,103 @@ function QuestionListPage() {
     fetchData();
   };
 
+  // ── 试题篮 ──
+  const handleAddToBasket = (q) => {
+    setBasket((prev) => {
+      if (prev.some((x) => x.id === q.id)) {
+        return prev.filter((x) => x.id !== q.id);
+      }
+      return [...prev, { id: q.id, question: q }];
+    });
+  };
+
+  const basketIds = new Set(basket.map((x) => x.id));
+
+  const moveBasketItem = (index, direction) => {
+    const next = [...basket];
+    const newIdx = direction === 'up' ? index - 1 : index + 1;
+    if (newIdx < 0 || newIdx >= next.length) return;
+    [next[index], next[newIdx]] = [next[newIdx], next[index]];
+    setBasket(next);
+  };
+
+  const removeFromBasket = (id) => {
+    setBasket((prev) => prev.filter((x) => x.id !== id));
+  };
+
+  const toggleBasketSelect = (id) => {
+    setBasketSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const basketSelectAll = () => {
+    setBasketSelectedIds(new Set(basket.map((x) => x.id)));
+  };
+
+  const basketDeselectAll = () => {
+    setBasketSelectedIds(new Set());
+  };
+
+  const doExportFromModal = async () => {
+    const ids =
+      basketSelectedIds.size > 0
+        ? basket.filter((x) => basketSelectedIds.has(x.id)).map((x) => x.id)
+        : basket.map((x) => x.id);
+    if (ids.length === 0) {
+      message.warning('试题篮为空');
+      return;
+    }
+    setExporting(true);
+    try {
+      const blob = await exportQuestions(ids, exportMode);
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const modeLabels = { teacher: '教师版', student: '学生版', normal: '普通版' };
+      a.href = url;
+      a.download = `试卷_${modeLabels[exportMode] || exportMode}.docx`;
+      document.body.appendChild(a);
+      a.click();
+      setTimeout(() => {
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+      }, 100);
+      message.success('下载成功');
+      setExportModalOpen(false);
+    } catch (err) {
+      message.error('导出失败，请重试');
+    } finally {
+      setExporting(false);
+    }
+  };
+
   return (
     <div>
+      {/* 顶部栏 */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <Title level={3} style={{ margin: 0 }}>题目管理</Title>
         <Space>
           <Tag color="blue">共 {total} 道题</Tag>
-          <Button icon={<ReloadOutlined />} onClick={fetchData}>
-            刷新
-          </Button>
+          <Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>
           {total > 0 && (
-            <Button danger icon={<DeleteOutlined />} onClick={handleDeleteAll}>
-              清空
-            </Button>
+            <Button danger icon={<DeleteOutlined />} onClick={handleDeleteAll}>清空</Button>
           )}
         </Space>
       </div>
 
-      {/* 筛选 & 控制 */}
+      {/* 筛选 */}
       <Card size="small" style={{ marginBottom: 16 }}>
         <Space size="large" wrap>
           <Space>
             <Text>题型：</Text>
-            <Select
-              value={questionType}
-              onChange={(v) => { setQuestionType(v); setPage(1); }}
-              options={QUESTION_TYPES}
-              style={{ width: 120 }}
-            />
+            <Select value={questionType} onChange={(v) => { setQuestionType(v); setPage(1); }} options={QUESTION_TYPES} style={{ width: 120 }} />
           </Space>
           <Space>
             <Text>状态：</Text>
-            <Select
-              value={status}
-              onChange={(v) => { setStatus(v); setPage(1); }}
-              options={STATUS_OPTIONS}
-              style={{ width: 120 }}
-            />
+            <Select value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={STATUS_OPTIONS} style={{ width: 120 }} />
           </Space>
           <Switch checked={showAnswer} onChange={setShowAnswer} checkedChildren="答案" unCheckedChildren="答案" />
           <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
@@ -163,31 +243,33 @@ function QuestionListPage() {
           <Empty description="暂无题目，请先上传试卷文档" />
         ) : (
           <div className="question-list">
-            {questions.map((q) =>
-              editQuestionId === q.id ? (
-                <QuestionCardEdit
-                  key={q.id}
-                  question={q}
-                  onSave={(payload) => handleEditSave(q, payload)}
-                  onCancel={handleEditClose}
-                />
-              ) : (
-                <QuestionCard
-                  key={q.id}
-                  question={q}
-                  assetBaseUrl={q.assetBaseUrl ? q.assetBaseUrl : ''}
-                  showAnswer={showAnswer}
-                  showAnalysis={showAnalysis}
-                  showDetailed={showDetailed}
-                  status={q.status}
-                  deletable
-                  onDelete={() => handleDelete(q.id)}
-                  editable
-                  onEdit={() => handleEditSaved(q)}
-                  onSetOnline={q.status === 'pending_verification' ? () => handleSetOnline(q) : null}
-                />
-              )
-            )}
+            {questions.map((q) => (
+              <div key={q.id} style={{ marginBottom: 8 }}>
+                {editQuestionId === q.id ? (
+                  <QuestionCardEdit
+                    question={q}
+                    onSave={(payload) => handleEditSave(q, payload)}
+                    onCancel={handleEditClose}
+                  />
+                ) : (
+                  <QuestionCard
+                    question={q}
+                    assetBaseUrl={q.assetBaseUrl || ''}
+                    showAnswer={showAnswer}
+                    showAnalysis={showAnalysis}
+                    showDetailed={showDetailed}
+                    status={q.status}
+                    deletable
+                    onDelete={() => handleDelete(q.id)}
+                    editable
+                    onEdit={() => handleEditSaved(q)}
+                    onSetOnline={q.status === 'pending_verification' ? () => handleSetOnline(q) : null}
+                    onAddToBasket={handleAddToBasket}
+                    inBasket={basketIds.has(q.id)}
+                  />
+                )}
+              </div>
+            ))}
           </div>
         )}
       </Spin>
@@ -206,6 +288,173 @@ function QuestionListPage() {
           />
         </div>
       )}
+
+      {/* ── 浮动试题篮按钮 ── */}
+      <div
+        style={{
+          position: 'fixed',
+          right: 24,
+          bottom: 24,
+          zIndex: 1000,
+        }}
+      >
+        <Button
+          type="primary"
+          size="large"
+          icon={<ShoppingCartOutlined />}
+          onClick={() => setBasketDrawerOpen(true)}
+          style={{
+            height: 56,
+            paddingLeft: 20,
+            paddingRight: 20,
+            boxShadow: '0 2px 12px rgba(0,0,0,0.15)',
+          }}
+        >
+          试题篮
+          {basket.length > 0 && (
+            <span
+              style={{
+                marginLeft: 8,
+                background: '#ff4d4f',
+                color: '#fff',
+                borderRadius: 10,
+                padding: '0 6px',
+                fontSize: 12,
+              }}
+            >
+              {basket.length}
+            </span>
+          )}
+        </Button>
+      </div>
+
+      {/* ── 试题篮侧拉窗 ── */}
+      <Drawer
+        title="试题篮"
+        placement="right"
+        width={480}
+        open={basketDrawerOpen}
+        onClose={() => setBasketDrawerOpen(false)}
+        extra={
+          <Space>
+            <Button size="small" onClick={basketSelectAll}>全选</Button>
+            <Button size="small" onClick={basketDeselectAll}>取消选择</Button>
+            <Button
+              type="primary"
+              size="small"
+              icon={<DownloadOutlined />}
+              onClick={() => setExportModalOpen(true)}
+              disabled={basket.length === 0}
+            >
+              下载
+            </Button>
+          </Space>
+        }
+      >
+        {basket.length === 0 ? (
+          <Empty description="暂无试题，点击题目卡片上的「加入试题篮」添加" />
+        ) : (
+          <div>
+            <Text type="secondary" style={{ marginBottom: 8, display: 'block' }}>
+              共 {basket.length} 道题，已选 {basketSelectedIds.size} 道
+            </Text>
+            <List
+              dataSource={basket}
+              renderItem={(item, index) => {
+                const q = item.question;
+                const typeInfo = QUESTION_TYPE_MAP[q.questionType] || { label: q.questionType, color: 'default' };
+                const preview = (q.questionBody || [])
+                  .filter((b) => b.type === 'text')
+                  .map((b) => b.content)
+                  .join('')
+                  .slice(0, 60);
+                return (
+                  <List.Item
+                    style={{ alignItems: 'flex-start', gap: 8 }}
+                    actions={[
+                      <Button
+                        key="up"
+                        type="text"
+                        size="small"
+                        icon={<UpOutlined />}
+                        disabled={index === 0}
+                        onClick={() => moveBasketItem(index, 'up')}
+                      />,
+                      <Button
+                        key="down"
+                        type="text"
+                        size="small"
+                        icon={<DownOutlined />}
+                        disabled={index === basket.length - 1}
+                        onClick={() => moveBasketItem(index, 'down')}
+                      />,
+                      <Button
+                        key="del"
+                        type="text"
+                        size="small"
+                        danger
+                        icon={<DeleteOutlined />}
+                        onClick={() => removeFromBasket(item.id)}
+                      />,
+                    ]}
+                  >
+                    <Checkbox
+                      checked={basketSelectedIds.has(item.id)}
+                      onChange={() => toggleBasketSelect(item.id)}
+                      style={{ marginRight: 8, marginTop: 4 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <Space size={4} style={{ marginBottom: 4 }}>
+                        <Tag color={typeInfo.color}>{typeInfo.label}</Tag>
+                        <Text type="secondary">第 {index + 1} 题</Text>
+                      </Space>
+                      <div style={{ fontSize: 13, color: '#333' }}>
+                        {preview}{preview.length >= 60 ? '…' : ''}
+                      </div>
+                    </div>
+                  </List.Item>
+                );
+              }}
+            />
+          </div>
+        )}
+      </Drawer>
+
+      {/* ── 下载模式弹窗 ── */}
+      <Modal
+        title="下载试卷"
+        open={exportModalOpen}
+        onCancel={() => setExportModalOpen(false)}
+        footer={[
+          <Button key="cancel" onClick={() => setExportModalOpen(false)}>取消</Button>,
+          <Button key="download" type="primary" icon={<DownloadOutlined />} loading={exporting} onClick={doExportFromModal}>
+            下载
+          </Button>,
+        ]}
+        width={480}
+      >
+        <div style={{ marginBottom: 16 }}>
+          <Text type="secondary">
+            {basketSelectedIds.size > 0
+              ? `已选 ${basketSelectedIds.size} 道题`
+              : `将下载试题篮全部 ${basket.length} 道题`}
+            ，请选择下载模式：
+          </Text>
+        </div>
+        <Radio.Group value={exportMode} onChange={(e) => setExportMode(e.target.value)} style={{ width: '100%' }}>
+          <Space direction="vertical" style={{ width: '100%' }} size={12}>
+            {EXPORT_MODES.map((m) => (
+              <Radio key={m.value} value={m.value} style={{ width: '100%' }}>
+                <div>
+                  <Text strong>{m.label}</Text>
+                  <br />
+                  <Text type="secondary" style={{ fontSize: 12 }}>{m.desc}</Text>
+                </div>
+              </Radio>
+            ))}
+          </Space>
+        </Radio.Group>
+      </Modal>
     </div>
   );
 }
