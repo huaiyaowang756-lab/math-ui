@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button, Space, Typography, message, Empty, Switch, Row, Col,
   Statistic, Card, Divider, Alert, Spin,
@@ -9,7 +9,7 @@ import {
   FileTextOutlined, FunctionOutlined,
 } from '@ant-design/icons';
 import QuestionCard from '../components/QuestionCard';
-import { saveQuestions } from '../api';
+import { saveQuestions, getUploadTask } from '../api';
 
 const { Title, Text } = Typography;
 
@@ -30,18 +30,41 @@ function PreviewPage() {
   const [showAnalysis, setShowAnalysis] = useState(true);
   const [showDetailed, setShowDetailed] = useState(false);
 
+  const [searchParams] = useSearchParams();
+  const taskId = searchParams.get('task_id');
+
   useEffect(() => {
-    const raw = sessionStorage.getItem('parseResult');
-    if (raw) {
-      try {
-        setResult(JSON.parse(raw));
-      } catch {
+    const loadResult = async () => {
+      if (taskId) {
+        try {
+          const res = await getUploadTask(taskId);
+          const task = res.task;
+          if (task?.status === 'completed' && task?.result) {
+            setResult(task.result);
+            sessionStorage.setItem('parseResult', JSON.stringify(task.result));
+          } else {
+            message.error('任务未完成或不存在');
+            navigate('/');
+          }
+        } catch {
+          message.error('加载任务失败');
+          navigate('/');
+        }
+        return;
+      }
+      const raw = sessionStorage.getItem('parseResult');
+      if (raw) {
+        try {
+          setResult(JSON.parse(raw));
+        } catch {
+          navigate('/');
+        }
+      } else {
         navigate('/');
       }
-    } else {
-      navigate('/');
-    }
-  }, [navigate]);
+    };
+    loadResult();
+  }, [navigate, taskId]);
 
   if (!result) {
     return <Spin size="large" style={{ display: 'block', margin: '100px auto' }} />;

@@ -6,11 +6,11 @@ const api = axios.create({
 });
 
 /**
- * 上传 docx 文件并解析
+ * 上传 docx 文件，创建异步解析任务（立即返回 task_id）
  * @param {File} file
  * @param {boolean} useLatex
  * @param {function} onProgress
- * @returns {Promise<{session_id, questions, asset_base_url, stats}>}
+ * @returns {Promise<{task_id, status, source_filename}>}
  */
 export async function uploadDocx(file, useLatex = true, onProgress) {
   const form = new FormData();
@@ -19,8 +19,36 @@ export async function uploadDocx(file, useLatex = true, onProgress) {
 
   const res = await api.post('/upload/', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000,
     onUploadProgress: onProgress,
   });
+  return res.data;
+}
+
+/**
+ * 获取上传解析任务列表
+ * @param {{ limit }} params
+ */
+export async function listUploadTasks(params = {}) {
+  const res = await api.get('/upload/tasks/', { params });
+  return res.data;
+}
+
+/**
+ * 获取单个任务详情（含解析结果）
+ * @param {string} taskId
+ */
+export async function getUploadTask(taskId) {
+  const res = await api.get(`/upload/tasks/${taskId}/`);
+  return res.data;
+}
+
+/**
+ * 删除解析任务（进行中或已完成均可删除）
+ * @param {string} taskId
+ */
+export async function deleteUploadTask(taskId) {
+  const res = await api.delete(`/upload/tasks/${taskId}/`);
   return res.data;
 }
 
@@ -85,6 +113,18 @@ export async function recognizeFormulaImage(file) {
   const res = await api.post('/formula/recognize/', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 60000, // 公式识别可能较慢
+  });
+  return res.data;
+}
+
+/**
+ * 通过图片 URL 识别公式为 LaTeX（用于将图片块转换为公式）
+ * @param {string} imageUrl - 图片的完整 URL
+ * @returns {Promise<{ latex: string }>}
+ */
+export async function recognizeFormulaUrl(imageUrl) {
+  const res = await api.post('/formula/recognize-url/', { url: imageUrl }, {
+    timeout: 60000,
   });
   return res.data;
 }

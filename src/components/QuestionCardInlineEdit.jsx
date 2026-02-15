@@ -2,11 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Card, Select, Input, InputNumber, Button, Space, Typography, message, Image,
 } from 'antd';
-import { PlusOutlined, DeleteOutlined, CheckOutlined, PictureOutlined } from '@ant-design/icons';
+import { PlusOutlined, DeleteOutlined, CheckOutlined, PictureOutlined, SwapOutlined } from '@ant-design/icons';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import ContentBlock from './ContentBlock';
-import { recognizeFormulaImage } from '../api';
+import { recognizeFormulaImage, recognizeFormulaUrl } from '../api';
 
 const { Text } = Typography;
 
@@ -25,6 +25,8 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
   const formulaPreviewUrlRef = useRef(null);
   const [uploadingFormula, setUploadingFormula] = useState(false);
   const [formulaPreviewUrl, setFormulaPreviewUrl] = useState(null);
+  const [convertingToLatex, setConvertingToLatex] = useState(false);
+  const [convertedFromImage, setConvertedFromImage] = useState(null); // 转换前的原始图片块，用于对比
 
   useEffect(() => () => {
     if (formulaPreviewUrlRef.current) {
@@ -32,6 +34,13 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
       formulaPreviewUrlRef.current = null;
     }
   }, []);
+
+  // 退出编辑态时清除转换对比图
+  useEffect(() => {
+    if (!isActive) {
+      setConvertedFromImage(null);
+    }
+  }, [isActive]);
 
   const recognizeAndSetFormula = async (file) => {
     if (!file) return;
@@ -84,6 +93,42 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
         }
         return;
       }
+    }
+  };
+
+  /** 将当前图片块通过 OCR 转换为 LaTeX 公式 */
+  const handleConvertImageToLatex = async () => {
+    const rawUrl = (block.url || '').trim();
+    if (!rawUrl) {
+      message.warning('图片 URL 为空');
+      return;
+    }
+    // 构造完整 URL
+    let fullUrl = rawUrl;
+    if (!rawUrl.startsWith('http://') && !rawUrl.startsWith('https://')) {
+      const base = (assetBaseUrl || '').replace(/\/+$/, '');
+      fullUrl = base ? `${base}/${rawUrl.replace(/^\/+/, '')}` : rawUrl;
+      // 相对路径 → 补全为 origin + path
+      if (!fullUrl.startsWith('http')) {
+        fullUrl = `${window.location.origin}/${fullUrl.replace(/^\/+/, '')}`;
+      }
+    }
+    setConvertingToLatex(true);
+    try {
+      const res = await recognizeFormulaUrl(fullUrl);
+      if (res?.latex) {
+        // 保存原始图片信息，用于转换后对比
+        setConvertedFromImage({ ...block });
+        // 将图片块替换为 LaTeX 公式块
+        onChange({ type: 'latex', content: res.latex });
+        message.success('已转换为 LaTeX 公式，请对比确认后点击完成');
+      } else {
+        message.error(res?.error || '公式识别失败');
+      }
+    } catch (err) {
+      message.error(err.response?.data?.error || '转换失败，请重试');
+    } finally {
+      setConvertingToLatex(false);
     }
   };
 
@@ -181,11 +226,39 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
               <LatexPreview content={block.content} />
             </div>
           )}
+          {convertedFromImage && (
+            <div
+              style={{
+                marginTop: 8,
+                padding: '8px 12px',
+                background: '#fafafa',
+                border: '1px solid #e5e7eb',
+                borderRadius: 6,
+              }}
+            >
+              <Text type="secondary" style={{ fontSize: 12 }}>原始图片（对比参考）：</Text>
+              <div style={{ marginTop: 4 }}>
+                <ContentBlock block={convertedFromImage} assetBaseUrl={assetBaseUrl} />
+              </div>
+            </div>
+          )}
         </div>
       )}
       {isImage && (
         <div className="inline-edit-block-editor">
           <Space direction="vertical" size={8} style={{ width: '100%' }}>
+            <div>
+              <Button
+                size="small"
+                type="primary"
+                ghost
+                icon={<SwapOutlined />}
+                loading={convertingToLatex}
+                onClick={handleConvertImageToLatex}
+              >
+                转换为 LaTeX 公式
+              </Button>
+            </div>
             <Input
               value={block.url || ''}
               onChange={(e) => onChange({ ...block, url: e.target.value })}
