@@ -1,0 +1,220 @@
+/* Logo */
+.logo {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 16px;
+  height: 64px;
+  border-bottom: 1px solid #f0f0f0;
+}
+
+.logo-text {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2937;
+  white-space: nowrap;
+}
+
+/* Header */
+.app-header {
+  background: #fff !important;
+  border-bottom: 1px solid #f0f0f0;
+  padding: 0 24px !important;
+  display: flex;
+  align-items: center;
+  height: 64px;
+}
+
+.header-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: #1f2937;
+}
+
+/* Content */
+.app-content {
+  padding: 24px;
+  background: #f5f5f5;
+  min-height: calc(100vh - 64px);
+  overflow-y: auto;
+}
+
+/* Question cards */
+.question-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.question-card {
+  background: #fff;
+}
+
+/* 原地编辑状态下的题目卡片 */
+.question-card-editing {
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 1px #4f46e5;
+}
+
+.question-card .question-index {
+  font-weight: 600;
+  color: #4f46e5;
+}
+
+.question-body {
+  font-size: 15px;
+  line-height: 1.8;
+  color: #1f2937;
+  white-space: pre-line;
+  overflow: visible;
+}
+
+.question-body .content-blocks {
+  display: inline;
+}
+
+.question-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #f0f0f0;
+  font-size: 14px;
+  line-height: 1.75;
+  color: #374151;
+  white-space: pre-line;
+}
+
+.section-label {
+  color: #4f46e5;
+  margin-right: 4px;
+}
+
+/* 图片容器 */
+.content-image {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+  line-height: 0;
+}
+
+/* 图片：有 width/height 时由内联 style 控制；无则默认适中尺寸 */
+.content-image .inline-asset {
+  max-width: 100%;
+  height: auto;
+  object-fit: contain;
+  vertical-align: middle;
+  margin: 0 0.2em;
+}
+.content-image .inline-asset[style*="width"],
+.content-image .inline-asset[style*="height"] {
+  /* 有解析尺寸时保持宽高比，不超出容器 */
+  max-height: none;
+}
+
+/* LaTeX */
+.content-latex-wrap {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+  margin: 0 0.1em;
+}
+
+.content-latex-wrap .content-latex {
+  display: inline-block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+
+.content-latex {
+  display: inline;
+  margin: 0;
+}
+
+.content-latex .katex {
+  font-size: 1.05em;
+}
+
+.content-latex .katex-display {
+  margin: 0;
+}
+
+.content-latex-error {
+  color: #b91c1c;
+  font-family: monospace;
+  font-size: 0.9em;
+}
+
+.content-wmf .wmf-fallback {
+  display: inline-block;
+  padding: 0 0.25em;
+  font-size: 0.9em;
+  color: #6366f1;
+  background: rgba(99, 102, 241, 0.15);
+  border-radius: 4px;
+}
+
+/* 原地编辑：按 type 切割的扁平可编辑块 */
+.inline-edit-block.display {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 0 2px 4px 0;
+  padding: 2px 6px 2px 8px;
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  background: #f9fafb;
+  cursor: pointer;
+  vertical-align: middle;
+  transition: border-color 0.15s, background 0.15s;
+}
+.inline-edit-block.display:hover {
+  border-color: #4f46e5;
+  background: #eef2ff;
+}
+.inline-edit-block-content {
+  display: inline;
+  font-size: inherit;
+  line-height: inherit;
+}
+.inline-edit-block-badge {
+  display: inline-flex;
+  align-items: center;
+  margin-left: 4px;
+  padding: 0 4px;
+  font-size: 11px;
+  color: #6b7280;
+  background: #fff;
+  border-radius: 4px;
+  border: 1px solid #e5e7eb;
+}
+
+.inline-edit-block.editing {
+  display: block;
+  margin: 8px 0;
+  padding: 12px;
+  border: 1px solid #4f46e5;
+  border-radius: 8px;
+  background: #fafafa;
+}
+.inline-edit-block-editor {
+  margin-bottom: 4px;
+}
+.inline-edit-block-preview {
+  margin-top: 8px;
+  padding: 8px;
+  border-radius: 6px;
+  background: #fff;
+  border: 1px solid #f0f0f0;
+}
+.inline-edit-section {
+  line-height: 1.8;
+}
+.inline-edit-section .inline-edit-blocks {
+  display: inline;
+}
+.question-card-inline-edit .inline-edit-section .section-label {
+  display: block;
+  margin-bottom: 4px;
+}
