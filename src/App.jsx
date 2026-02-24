@@ -1,13 +1,15 @@
 import { useState } from 'react';
-import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import { Layout, Menu, theme, ConfigProvider } from 'antd';
 import {
-  UploadOutlined, UnorderedListOutlined, BookOutlined, ApartmentOutlined,
+  UploadOutlined, UnorderedListOutlined, BookOutlined, ApartmentOutlined, FileTextOutlined, TagsOutlined,
 } from '@ant-design/icons';
 import UploadPage from './pages/UploadPage';
+import DocumentManagePage from './pages/DocumentManagePage';
 import PreviewPage from './pages/PreviewPage';
 import QuestionListPage from './pages/QuestionListPage';
 import KnowledgePage from './pages/KnowledgePage';
+import TagManagePage from './pages/TagManagePage';
 import './App.css';
 
 const { Header, Sider, Content } = Layout;
@@ -17,18 +19,26 @@ function AppContent() {
   const [collapsed, setCollapsed] = useState(false);
 
   const menuItems = [
-    { key: '/', icon: <UploadOutlined />, label: <Link to="/">上传试卷</Link> },
     { key: '/questions', icon: <UnorderedListOutlined />, label: <Link to="/questions">题目管理</Link> },
+    { key: '/documents', icon: <FileTextOutlined />, label: <Link to="/documents">试卷管理</Link> },
+    { key: '/tags', icon: <TagsOutlined />, label: <Link to="/tags">标签管理</Link> },
     { key: '/knowledge', icon: <ApartmentOutlined />, label: <Link to="/knowledge">知识管理</Link> },
+    { key: '/upload', icon: <UploadOutlined />, label: <Link to="/upload">导入试题</Link> },
   ];
 
   // 当前选中的菜单项
   const selectedKey = location.pathname.startsWith('/questions')
     ? '/questions'
+    : location.pathname.startsWith('/documents')
+    ? '/documents'
+    : location.pathname.startsWith('/tags')
+    ? '/tags'
     : location.pathname.startsWith('/knowledge')
     ? '/knowledge'
+    : location.pathname.startsWith('/upload')
+    ? '/upload'
     : location.pathname.startsWith('/preview')
-    ? '/'
+    ? '/upload'
     : location.pathname;
 
   return (
@@ -59,9 +69,12 @@ function AppContent() {
         </Header>
         <Content className="app-content">
           <Routes>
-            <Route path="/" element={<UploadPage />} />
+            <Route path="/" element={<Navigate to="/questions" replace />} />
+            <Route path="/upload" element={<UploadPage />} />
             <Route path="/preview" element={<PreviewPage />} />
             <Route path="/questions" element={<QuestionListPage />} />
+            <Route path="/documents" element={<DocumentManagePage />} />
+            <Route path="/tags" element={<TagManagePage />} />
             <Route path="/knowledge" element={<KnowledgePage />} />
           </Routes>
         </Content>

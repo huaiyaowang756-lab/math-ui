@@ -143,46 +143,119 @@ export async function exportQuestions(ids, mode = 'teacher') {
   return res.data;
 }
 
-// ---------- 知识管理 ----------
-/** 获取知识树（分类+节点） */
+// ---------- 试卷/文档管理 ----------
+/** 上传文档到 TOS 并创建记录（Word/PDF/PPT） */
+export async function uploadDocument(file, { description = '', docType = 'other', tags = [], videoUrl = '' } = {}) {
+  const form = new FormData();
+  form.append('file', file);
+  form.append('description', description);
+  form.append('doc_type', docType);
+  form.append('tags', JSON.stringify(tags));
+  form.append('video_url', videoUrl);
+  const res = await api.post('/documents/upload/', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 120000,
+  });
+  return res.data;
+}
+
+/** 获取文档列表 */
+export async function listDocuments(params = {}) {
+  const res = await api.get('/documents/', { params });
+  return res.data;
+}
+
+/** 获取单个文档 */
+export async function getDocument(id) {
+  const res = await api.get(`/documents/${id}/`);
+  return res.data;
+}
+
+/** 更新文档 */
+export async function updateDocument(id, data) {
+  const res = await api.put(`/documents/${id}/update/`, data);
+  return res.data;
+}
+
+/** 删除文档 */
+export async function deleteDocument(id) {
+  const res = await api.delete(`/documents/${id}/delete/`);
+  return res.data;
+}
+
+/** 从文档创建解析任务（试卷管理中的 doc/docx 可解析为试题） */
+export async function parseDocument(id, useLatex = true, presets = {}) {
+  const res = await api.post(`/documents/${id}/parse/`, { use_latex: useLatex, presets });
+  return res.data;
+}
+
+// ---------- 标签管理（难度、分类、地区、场景） ----------
+/** 获取标签列表 */
+export async function listTags(tagType) {
+  const res = await api.get('/tags/', { params: { tag_type: tagType } });
+  return res.data;
+}
+/** 创建标签 */
+export async function createTag(data) {
+  const res = await api.post('/tags/create/', data);
+  return res.data;
+}
+/** 更新标签 */
+export async function updateTag(id, data) {
+  const res = await api.put(`/tags/${id}/update/`, data);
+  return res.data;
+}
+/** 删除标签 */
+export async function deleteTag(id) {
+  const res = await api.delete(`/tags/${id}/delete/`);
+  return res.data;
+}
+/** 批量排序标签 */
+export async function sortTags(ids) {
+  const res = await api.post('/tags/sort/', { ids });
+  return res.data;
+}
+
+// ---------- 知识管理（统一知识节点树） ----------
+/** 获取完整知识点树 */
 export async function getKnowledgeTree() {
   const res = await api.get('/knowledge/tree/');
   return res.data;
 }
-
-/** 分类 */
-export async function listKnowledgeCategories() {
-  const res = await api.get('/knowledge/categories/');
+/** 获取指定父节点下的直接子节点 */
+export async function listKnowledgeNodes(parentId = '') {
+  const res = await api.get('/knowledge/nodes/', { params: { parent_id: parentId } });
   return res.data;
 }
-export async function createKnowledgeCategory(data) {
-  const res = await api.post('/knowledge/categories/create/', data);
+/** 搜索知识节点（模糊匹配名称） */
+export async function searchKnowledgeNodes(q = '', limit = 50) {
+  const res = await api.get('/knowledge/nodes/search/', { params: { q, limit } });
   return res.data;
 }
-export async function updateKnowledgeCategory(id, data) {
-  const res = await api.put(`/knowledge/categories/${id}/update/`, data);
+/** 批量获取知识节点（按 ID 回显） */
+export async function batchGetKnowledgeNodes(ids) {
+  if (!ids || ids.length === 0) return { nodes: [] };
+  const res = await api.get('/knowledge/nodes/batch/', { params: { ids: ids.join(',') } });
   return res.data;
 }
-export async function deleteKnowledgeCategory(id) {
-  const res = await api.delete(`/knowledge/categories/${id}/delete/`);
-  return res.data;
-}
-
-/** 节点 */
-export async function listKnowledgeNodes(params) {
-  const res = await api.get('/knowledge/nodes/', { params });
-  return res.data;
-}
+/** 创建知识节点 */
 export async function createKnowledgeNode(data) {
   const res = await api.post('/knowledge/nodes/create/', data);
   return res.data;
 }
+/** 更新知识节点 */
 export async function updateKnowledgeNode(id, data) {
   const res = await api.put(`/knowledge/nodes/${id}/update/`, data);
   return res.data;
 }
+/** 删除知识节点（级联删除所有子孙） */
 export async function deleteKnowledgeNode(id) {
   const res = await api.delete(`/knowledge/nodes/${id}/delete/`);
+  return res.data;
+}
+/** 批量排序知识节点 */
+export async function sortKnowledgeNodes(ids) {
+  const res = await api.post('/knowledge/nodes/sort/', { ids });
   return res.data;
 }
 

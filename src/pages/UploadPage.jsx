@@ -22,7 +22,7 @@ const STATUS_MAP = {
 
 function UploadPage() {
   const navigate = useNavigate();
-  const [useLatex, setUseLatex] = useState(true);
+  const [useLatex, setUseLatex] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [tasks, setTasks] = useState([]);
@@ -102,7 +102,7 @@ function UploadPage() {
 
   return (
     <div style={{ maxWidth: 800, margin: '0 auto' }}>
-      <Title level={3}>上传试题文档</Title>
+      <Title level={3}>导入试题</Title>
       <Text type="secondary" style={{ display: 'block', marginBottom: 24 }}>
         上传 Word 文档（.docx），系统将自动识别其中的数学试题、答案和公式。大文件采用异步解析，上传后可在下方查看任务状态。
       </Text>
@@ -117,8 +117,8 @@ function UploadPage() {
           />
           <Text type="secondary">
             {useLatex
-              ? 'WMF 公式将通过 OCR 转为 LaTeX 渲染（默认开启，需要 pix2tex）'
-              : 'WMF 公式将保留为 PNG 图片'}
+              ? 'WMF 公式将通过 OCR 转为 LaTeX 渲染（需要 pix2tex）'
+              : 'WMF 公式将保留为 PNG 图片（默认）'}
           </Text>
         </Space>
 
@@ -144,7 +144,7 @@ function UploadPage() {
 
       {/* 任务列表 */}
       <Card
-        title="解析任务"
+        title="导入任务"
         extra={
           <Button type="link" size="small" onClick={fetchTasks} loading={tasksLoading}>
             刷新
@@ -155,7 +155,7 @@ function UploadPage() {
         {tasksLoading && tasks.length === 0 ? (
           <Spin />
         ) : tasks.length === 0 ? (
-          <Empty description="暂无任务，请上传试卷" image={Empty.PRESENTED_IMAGE_SIMPLE} />
+          <Empty description="暂无任务，请上传试题文档" image={Empty.PRESENTED_IMAGE_SIMPLE} />
         ) : (
           <List
             size="small"
@@ -232,7 +232,7 @@ function UploadPage() {
             <li>上传 .docx 格式的数学试卷文档，大文件不会超时，采用异步解析</li>
             <li>上传后在上方任务列表中查看解析状态和进度，可刷新页面查看最新状态</li>
             <li>解析完成后点击「进入」查看题目预览，确认后可保存到数据库</li>
-            <li>WMF 公式默认转为 LaTeX，题目附图保存到对象存储</li>
+            <li>WMF 公式默认保留为 PNG 图片，也可切换为 LaTeX 渲染</li>
           </ul>
         }
       />

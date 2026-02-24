@@ -1,5 +1,5 @@
-import { Card, Tag, Space, Button, Popconfirm } from 'antd';
-import { DeleteOutlined, SaveOutlined, CheckCircleOutlined, ShoppingCartOutlined } from '@ant-design/icons';
+import { Card, Tag, Space, Button, Popconfirm, Tooltip } from 'antd';
+import { DeleteOutlined, SaveOutlined, CheckCircleOutlined, ShoppingCartOutlined, FileTextOutlined, DownloadOutlined, EyeOutlined } from '@ant-design/icons';
 import ContentBlock from './ContentBlock';
 
 const QUESTION_TYPE_MAP = {
@@ -39,14 +39,25 @@ function QuestionCard({
   onAddToBasket,
   inBasket = false,
 }) {
-  const { index, questionType, questionBody, answer, analysis, detailedSolution } = question;
+  const {
+    index, questionType, questionBody, answer, analysis, detailedSolution,
+    sourceDocumentId, sourceDocumentFilename,
+    difficulty, categories, regions, scenario, knowledgePoints, knowledgePointDetails, description, features,
+  } = question;
+  const kpDisplay = knowledgePointDetails || (knowledgePoints || []).map((kp) => ({ id: kp, name: kp }));
+  const featureList = features || [];
   const typeInfo = QUESTION_TYPE_MAP[questionType] || { label: questionType || '未知', color: 'default' };
+  const hasSourceDoc = !!sourceDocumentId;
   const statusTag =
     status === 'online'
       ? <Tag color="green">已上线</Tag>
       : status === 'pending_verification'
         ? <Tag color="orange">待校验</Tag>
         : null;
+
+  const hasMetadata = difficulty || (categories && categories.length > 0) ||
+    (regions && regions.length > 0) || scenario ||
+    (kpDisplay && kpDisplay.length > 0) || description || featureList.length > 0;
 
   const extraButtons = [];
   if (previewSave && onSave) {
@@ -105,20 +116,86 @@ function QuestionCard({
       </Button>
     );
   }
+  if (hasSourceDoc) {
+    const docPreviewUrl = `/api/documents/${sourceDocumentId}/preview-pdf/`;
+    const docDownloadUrl = `/api/documents/${sourceDocumentId}/download/`;
+    extraButtons.push(
+      <Tooltip key="preview-doc" title="在新窗口打开原试卷，便于与本题对比">
+        <Button
+          type="link"
+          size="small"
+          icon={<EyeOutlined />}
+          href={docPreviewUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          预览来源试卷
+        </Button>
+      </Tooltip>,
+      <Tooltip key="download-doc" title="下载原试卷文件">
+        <Button
+          type="link"
+          size="small"
+          icon={<DownloadOutlined />}
+          href={docDownloadUrl}
+          download
+        >
+          下载来源试卷
+        </Button>
+      </Tooltip>,
+    );
+  }
 
   return (
     <Card
       className="question-card"
       size="small"
       title={
-        <Space>
+        <Space wrap>
           <span className="question-index">第 {index} 题</span>
           <Tag color={typeInfo.color}>{typeInfo.label}</Tag>
           {statusTag}
+          {difficulty && <Tag color="red">{difficulty}</Tag>}
+          {scenario && <Tag color="orange">{scenario}</Tag>}
+          {(categories || []).map((c) => <Tag key={`cat-${c}`} color="blue">{c}</Tag>)}
+          {(regions || []).map((r) => <Tag key={`reg-${r}`} color="green">{r}</Tag>)}
+          {hasSourceDoc && (
+            <Tag icon={<FileTextOutlined />} color="default">
+              来源：{sourceDocumentFilename || '原试卷'}
+            </Tag>
+          )}
         </Space>
       }
       extra={extraButtons.length ? <Space size="small">{extraButtons}</Space> : null}
     >
+      {(description || (kpDisplay && kpDisplay.length > 0) || featureList.length > 0) && (
+        <div style={{ marginBottom: 8, padding: '6px 0', borderBottom: '1px solid #f0f0f0', fontSize: 13 }}>
+          {description && (
+            <div style={{ color: '#666', marginBottom: 4 }}>
+              <span style={{ fontWeight: 500 }}>描述：</span>{description}
+            </div>
+          )}
+          {kpDisplay && kpDisplay.length > 0 && (
+            <div style={{ marginBottom: featureList.length > 0 ? 4 : 0 }}>
+              <span style={{ fontWeight: 500, color: '#666' }}>知识点：</span>
+              {kpDisplay.map((kp) => <Tag key={kp.id} style={{ fontSize: 12 }}>{kp.name}</Tag>)}
+            </div>
+          )}
+          {featureList.length > 0 && (
+            <div>
+              <span style={{ fontWeight: 500, color: '#666' }}>特征：</span>
+              <div style={{ marginTop: 2 }}>
+                {featureList.map((feat, idx) => (
+                  <div key={idx} style={{ display: 'flex', gap: 8, marginBottom: 2, paddingLeft: 12 }}>
+                    <span style={{ fontWeight: 500, color: '#333', whiteSpace: 'nowrap' }}>{feat[0] || '-'}：</span>
+                    <span style={{ color: '#555' }}>{feat[1] || '-'}</span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       <div className="question-body">
         <ContentBlocks blocks={questionBody} assetBaseUrl={assetBaseUrl} />
       </div>

@@ -5,6 +5,8 @@ import {
 import { PlusOutlined, DeleteOutlined, EyeOutlined } from '@ant-design/icons';
 import { getQuestion, updateQuestion } from '../api';
 import ContentBlock from './ContentBlock';
+import { useAllTagOptions } from '../hooks/useTags';
+import KnowledgePointSelect from './KnowledgePointSelect';
 
 const { Text } = Typography;
 
@@ -140,6 +142,13 @@ function formDataFromQuestion(question) {
       answer: [],
       analysis: [],
       detailedSolution: [],
+      difficulty: '',
+      categories: [],
+      regions: [],
+      scenario: '',
+      knowledgePoints: [],
+      description: '',
+      features: [],
     };
   }
   return {
@@ -148,6 +157,13 @@ function formDataFromQuestion(question) {
     answer: [...(question.answer || [])],
     analysis: [...(question.analysis || [])],
     detailedSolution: [...(question.detailedSolution || [])],
+    difficulty: question.difficulty || '',
+    categories: [...(question.categories || [])],
+    regions: [...(question.regions || [])],
+    scenario: question.scenario || '',
+    knowledgePoints: [...(question.knowledgePoints || [])],
+    description: question.description || '',
+    features: (question.features || []).map((f) => [...f]),
   };
 }
 
@@ -158,6 +174,7 @@ function formDataFromQuestion(question) {
 export function QuestionEditForm({ question, onSave, onCancel }) {
   const [formData, setFormData] = useState(() => formDataFromQuestion(question));
   const [saving, setSaving] = useState(false);
+  const tagOptions = useAllTagOptions();
 
   useEffect(() => {
     setFormData(formDataFromQuestion(question));
@@ -195,6 +212,13 @@ export function QuestionEditForm({ question, onSave, onCancel }) {
         answer: formData.answer,
         analysis: formData.analysis,
         detailedSolution: formData.detailedSolution,
+        difficulty: formData.difficulty || '',
+        categories: formData.categories || [],
+        regions: formData.regions || [],
+        scenario: formData.scenario || '',
+        knowledgePoints: formData.knowledgePoints || [],
+        description: formData.description || '',
+        features: (formData.features || []).filter((f) => f[0] || f[1]),
       };
       await onSave(payload);
     } finally {
@@ -220,6 +244,115 @@ export function QuestionEditForm({ question, onSave, onCancel }) {
             style={{ width: '100%' }}
           />
         </Form.Item>
+
+        <Form.Item label="难度">
+          <Select
+            allowClear
+            placeholder="选择难度"
+            value={formData.difficulty || undefined}
+            onChange={(v) => setFormData((p) => ({ ...p, difficulty: v || '' }))}
+            options={tagOptions.difficulty.options}
+            loading={tagOptions.difficulty.loading}
+            showSearch
+          />
+        </Form.Item>
+        <Form.Item label="分类">
+          <Select
+            mode="multiple"
+            allowClear
+            placeholder="选择分类（可多选）"
+            value={formData.categories || []}
+            onChange={(v) => setFormData((p) => ({ ...p, categories: v || [] }))}
+            options={tagOptions.category.options}
+            loading={tagOptions.category.loading}
+            showSearch
+          />
+        </Form.Item>
+        <Form.Item label="地区">
+          <Select
+            mode="multiple"
+            allowClear
+            placeholder="选择地区（可多选）"
+            value={formData.regions || []}
+            onChange={(v) => setFormData((p) => ({ ...p, regions: v || [] }))}
+            options={tagOptions.region.options}
+            loading={tagOptions.region.loading}
+            showSearch
+          />
+        </Form.Item>
+        <Form.Item label="场景">
+          <Select
+            allowClear
+            placeholder="选择场景"
+            value={formData.scenario || undefined}
+            onChange={(v) => setFormData((p) => ({ ...p, scenario: v || '' }))}
+            options={tagOptions.scenario.options}
+            loading={tagOptions.scenario.loading}
+            showSearch
+          />
+        </Form.Item>
+        <Form.Item label="知识点">
+          <KnowledgePointSelect
+            value={formData.knowledgePoints || []}
+            onChange={(v) => setFormData((p) => ({ ...p, knowledgePoints: v || [] }))}
+            placeholder="搜索并选择知识点（可多选）"
+          />
+        </Form.Item>
+        <Form.Item label="题目描述">
+          <Input.TextArea
+            autoSize={{ minRows: 2, maxRows: 10 }}
+            placeholder="题目的文字描述"
+            value={formData.description || ''}
+            onChange={(e) => setFormData((p) => ({ ...p, description: e.target.value }))}
+          />
+        </Form.Item>
+        <Form.Item label="特征">
+          {(formData.features || []).map((feat, idx) => (
+            <div key={idx} style={{ display: 'flex', gap: 8, marginBottom: 8, alignItems: 'flex-start' }}>
+              <Input
+                style={{ flex: '0 0 30%' }}
+                placeholder="特征标题"
+                value={feat[0] || ''}
+                onChange={(e) => setFormData((p) => {
+                  const arr = [...(p.features || [])];
+                  arr[idx] = [e.target.value, arr[idx][1] || ''];
+                  return { ...p, features: arr };
+                })}
+              />
+              <Input.TextArea
+                style={{ flex: 1 }}
+                autoSize={{ minRows: 1, maxRows: 6 }}
+                placeholder="特征描述"
+                value={feat[1] || ''}
+                onChange={(e) => setFormData((p) => {
+                  const arr = [...(p.features || [])];
+                  arr[idx] = [arr[idx][0] || '', e.target.value];
+                  return { ...p, features: arr };
+                })}
+              />
+              <Button
+                type="text"
+                danger
+                icon={<DeleteOutlined />}
+                onClick={() => setFormData((p) => {
+                  const arr = [...(p.features || [])];
+                  arr.splice(idx, 1);
+                  return { ...p, features: arr };
+                })}
+              />
+            </div>
+          ))}
+          <Button
+            type="dashed"
+            icon={<PlusOutlined />}
+            onClick={() => setFormData((p) => ({ ...p, features: [...(p.features || []), ['', '']] }))}
+            block
+          >
+            添加特征
+          </Button>
+        </Form.Item>
+
+        <Divider style={{ margin: '8px 0 16px' }} />
 
         {SECTION_KEYS.map(({ key, label }) => (
           <Form.Item key={key} label={label}>

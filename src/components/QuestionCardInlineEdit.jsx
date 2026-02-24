@@ -1,12 +1,14 @@
 import { useState, useEffect, useRef } from 'react';
 import {
-  Card, Select, Input, InputNumber, Button, Space, Typography, message, Image,
+  Card, Select, Input, InputNumber, Button, Space, Typography, message, Image, Divider, Form,
 } from 'antd';
 import { PlusOutlined, DeleteOutlined, CheckOutlined, PictureOutlined, SwapOutlined } from '@ant-design/icons';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import ContentBlock from './ContentBlock';
 import { recognizeFormulaImage, recognizeFormulaUrl } from '../api';
+import { useAllTagOptions } from '../hooks/useTags';
+import KnowledgePointSelect from './KnowledgePointSelect';
 
 const { Text } = Typography;
 
@@ -330,13 +332,23 @@ function LatexPreview({ content }) {
 }
 
 function draftFromQuestion(question) {
-  if (!question) return { questionType: 'single_choice', questionBody: [], answer: [], analysis: [], detailedSolution: [] };
+  if (!question) return {
+    questionType: 'single_choice', questionBody: [], answer: [], analysis: [], detailedSolution: [],
+    difficulty: '', categories: [], regions: [], scenario: '', knowledgePoints: [], description: '', features: [],
+  };
   return {
     questionType: question.questionType || 'single_choice',
     questionBody: [...(question.questionBody || [])],
     answer: [...(question.answer || [])],
     analysis: [...(question.analysis || [])],
     detailedSolution: [...(question.detailedSolution || [])],
+    difficulty: question.difficulty || '',
+    categories: [...(question.categories || [])],
+    regions: [...(question.regions || [])],
+    scenario: question.scenario || '',
+    knowledgePoints: [...(question.knowledgePoints || [])],
+    description: question.description || '',
+    features: (question.features || []).map((f) => [...f]),
   };
 }
 
@@ -348,6 +360,7 @@ export function QuestionCardInlineEdit({ question, onSave, onCancel }) {
   const [activeBlock, setActiveBlock] = useState(null); // { sectionKey, index }
   const [originalBlockSnapshot, setOriginalBlockSnapshot] = useState(null); // 进入编辑时的块快照，用于取消恢复
   const [saving, setSaving] = useState(false);
+  const tagOptions = useAllTagOptions();
 
   useEffect(() => {
     setDraft(draftFromQuestion(question));
@@ -409,6 +422,13 @@ export function QuestionCardInlineEdit({ question, onSave, onCancel }) {
         answer: draft.answer,
         analysis: draft.analysis,
         detailedSolution: draft.detailedSolution,
+        difficulty: draft.difficulty || '',
+        categories: draft.categories || [],
+        regions: draft.regions || [],
+        scenario: draft.scenario || '',
+        knowledgePoints: draft.knowledgePoints || [],
+        description: draft.description || '',
+        features: (draft.features || []).filter((f) => f[0] || f[1]),
       });
     } finally {
       setSaving(false);
@@ -442,6 +462,136 @@ export function QuestionCardInlineEdit({ question, onSave, onCancel }) {
         </Space>
       }
     >
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 16px', marginBottom: 12 }}>
+        <div>
+          <span style={{ fontSize: 12, color: '#666' }}>难度：</span>
+          <Select
+            size="small"
+            allowClear
+            placeholder="选择难度"
+            value={draft.difficulty || undefined}
+            onChange={(v) => setDraft((p) => ({ ...p, difficulty: v || '' }))}
+            options={tagOptions.difficulty.options}
+            style={{ width: '100%', marginTop: 2 }}
+            showSearch
+          />
+        </div>
+        <div>
+          <span style={{ fontSize: 12, color: '#666' }}>场景：</span>
+          <Select
+            size="small"
+            allowClear
+            placeholder="选择场景"
+            value={draft.scenario || undefined}
+            onChange={(v) => setDraft((p) => ({ ...p, scenario: v || '' }))}
+            options={tagOptions.scenario.options}
+            style={{ width: '100%', marginTop: 2 }}
+            showSearch
+          />
+        </div>
+        <div>
+          <span style={{ fontSize: 12, color: '#666' }}>分类：</span>
+          <Select
+            size="small"
+            mode="multiple"
+            allowClear
+            placeholder="选择分类"
+            value={draft.categories || []}
+            onChange={(v) => setDraft((p) => ({ ...p, categories: v || [] }))}
+            options={tagOptions.category.options}
+            style={{ width: '100%', marginTop: 2 }}
+            showSearch
+          />
+        </div>
+        <div>
+          <span style={{ fontSize: 12, color: '#666' }}>地区：</span>
+          <Select
+            size="small"
+            mode="multiple"
+            allowClear
+            placeholder="选择地区"
+            value={draft.regions || []}
+            onChange={(v) => setDraft((p) => ({ ...p, regions: v || [] }))}
+            options={tagOptions.region.options}
+            style={{ width: '100%', marginTop: 2 }}
+            showSearch
+          />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <span style={{ fontSize: 12, color: '#666' }}>知识点：</span>
+          <KnowledgePointSelect
+            size="small"
+            value={draft.knowledgePoints || []}
+            onChange={(v) => setDraft((p) => ({ ...p, knowledgePoints: v || [] }))}
+            placeholder="搜索并选择知识点"
+            style={{ width: '100%', marginTop: 2 }}
+          />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <span style={{ fontSize: 12, color: '#666' }}>题目描述：</span>
+          <Input.TextArea
+            size="small"
+            autoSize={{ minRows: 1, maxRows: 8 }}
+            placeholder="题目的文字描述"
+            value={draft.description || ''}
+            onChange={(e) => setDraft((p) => ({ ...p, description: e.target.value }))}
+            style={{ marginTop: 2 }}
+          />
+        </div>
+        <div style={{ gridColumn: '1 / -1' }}>
+          <span style={{ fontSize: 12, color: '#666' }}>特征：</span>
+          {(draft.features || []).map((feat, idx) => (
+            <div key={idx} style={{ display: 'flex', gap: 6, marginTop: 4, alignItems: 'flex-start' }}>
+              <Input
+                size="small"
+                style={{ flex: '0 0 28%' }}
+                placeholder="标题"
+                value={feat[0] || ''}
+                onChange={(e) => setDraft((p) => {
+                  const arr = [...(p.features || [])];
+                  arr[idx] = [e.target.value, arr[idx][1] || ''];
+                  return { ...p, features: arr };
+                })}
+              />
+              <Input.TextArea
+                size="small"
+                autoSize={{ minRows: 1, maxRows: 4 }}
+                style={{ flex: 1 }}
+                placeholder="描述"
+                value={feat[1] || ''}
+                onChange={(e) => setDraft((p) => {
+                  const arr = [...(p.features || [])];
+                  arr[idx] = [arr[idx][0] || '', e.target.value];
+                  return { ...p, features: arr };
+                })}
+              />
+              <Button
+                type="text"
+                danger
+                size="small"
+                icon={<DeleteOutlined />}
+                onClick={() => setDraft((p) => {
+                  const arr = [...(p.features || [])];
+                  arr.splice(idx, 1);
+                  return { ...p, features: arr };
+                })}
+              />
+            </div>
+          ))}
+          <Button
+            type="dashed"
+            size="small"
+            icon={<PlusOutlined />}
+            onClick={() => setDraft((p) => ({ ...p, features: [...(p.features || []), ['', '']] }))}
+            style={{ marginTop: 4, width: '100%' }}
+          >
+            添加特征
+          </Button>
+        </div>
+      </div>
+
+      <Divider style={{ margin: '8px 0' }} />
+
       {SECTION_KEYS.map(({ key, label }, sectionIndex) => {
         const blocks = draft[key] || [];
         return (

@@ -1,15 +1,32 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
   Typography, Select, Space, Button, Pagination, Empty, Spin, Switch,
-  message, Card, Modal, Tag, Radio, Drawer, Checkbox, List,
+  message, Card, Modal, Tag, Radio, Drawer, Checkbox,
 } from 'antd';
 import {
   DeleteOutlined, ReloadOutlined, CheckCircleOutlined,
-  DownloadOutlined, ShoppingCartOutlined, UpOutlined, DownOutlined,
+  DownloadOutlined, ShoppingCartOutlined, HolderOutlined,
 } from '@ant-design/icons';
+import {
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+} from '@dnd-kit/core';
+import {
+  arrayMove,
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
 import QuestionCard from '../components/QuestionCard';
 import { QuestionCardEdit } from '../components/QuestionEditDrawer';
 import { listQuestions, deleteQuestion, deleteBatch, updateQuestion, exportQuestions } from '../api';
+import { useAllTagOptions } from '../hooks/useTags';
 
 const { Title, Text } = Typography;
 
@@ -40,6 +57,70 @@ const QUESTION_TYPE_MAP = {
   solution: { label: '解答题', color: 'orange' },
 };
 
+function SortableBasketItem({ item, index, isSelected, onToggleSelect, onRemove }) {
+  const q = item.question;
+  const typeInfo = QUESTION_TYPE_MAP[q.questionType] || { label: q.questionType, color: 'default' };
+  const preview = (q.questionBody || [])
+    .filter((b) => b.type === 'text')
+    .map((b) => b.content)
+    .join('')
+    .slice(0, 60);
+
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
+    id: item.id,
+  });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    opacity: isDragging ? 0.5 : 1,
+  };
+
+  return (
+    <div
+      ref={setNodeRef}
+      style={{
+        ...style,
+        display: 'flex',
+        alignItems: 'flex-start',
+        gap: 8,
+        padding: '12px 0',
+        borderBottom: '1px solid #f0f0f0',
+      }}
+    >
+      <span
+        {...attributes}
+        {...listeners}
+        style={{ cursor: 'grab', padding: '4px 4px 0 0', color: '#999' }}
+        title="拖拽排序"
+      >
+        <HolderOutlined />
+      </span>
+      <Checkbox
+        checked={isSelected}
+        onChange={() => onToggleSelect(item.id)}
+        style={{ marginTop: 4 }}
+      />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <Space size={4} style={{ marginBottom: 4 }}>
+          <Tag color={typeInfo.color}>{typeInfo.label}</Tag>
+          <Text type="secondary">第 {index + 1} 题</Text>
+        </Space>
+        <div style={{ fontSize: 13, color: '#333' }}>
+          {preview}{preview.length >= 60 ? '…' : ''}
+        </div>
+      </div>
+      <Button
+        type="text"
+        size="small"
+        danger
+        icon={<DeleteOutlined />}
+        onClick={() => onRemove(item.id)}
+      />
+    </div>
+  );
+}
+
 function QuestionListPage() {
   const [questions, setQuestions] = useState([]);
   const [total, setTotal] = useState(0);
@@ -48,6 +129,11 @@ function QuestionListPage() {
   const [questionType, setQuestionType] = useState('');
   const [status, setStatus] = useState('');
   const [loading, setLoading] = useState(false);
+  const [difficulty, setDifficulty] = useState('');
+  const [category, setCategory] = useState('');
+  const [region, setRegion] = useState('');
+  const [scenario, setScenario] = useState('');
+  const tagOptions = useAllTagOptions();
   const [showAnswer, setShowAnswer] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showDetailed, setShowDetailed] = useState(false);
@@ -66,6 +152,10 @@ function QuestionListPage() {
     try {
       const params = { page, page_size: pageSize, question_type: questionType };
       if (status) params.status = status;
+      if (difficulty) params.difficulty = difficulty;
+      if (category) params.category = category;
+      if (region) params.region = region;
+      if (scenario) params.scenario = scenario;
       const res = await listQuestions(params);
       setQuestions(res.questions || []);
       setTotal(res.total || 0);
@@ -74,7 +164,7 @@ function QuestionListPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, questionType, status]);
+  }, [page, pageSize, questionType, status, difficulty, category, region, scenario]);
 
   useEffect(() => {
     fetchData();
@@ -145,13 +235,19 @@ function QuestionListPage() {
 
   const basketIds = new Set(basket.map((x) => x.id));
 
-  const moveBasketItem = (index, direction) => {
-    const next = [...basket];
-    const newIdx = direction === 'up' ? index - 1 : index + 1;
-    if (newIdx < 0 || newIdx >= next.length) return;
-    [next[index], next[newIdx]] = [next[newIdx], next[index]];
-    setBasket(next);
+  const handleDragEnd = (event) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    const oldIndex = basket.findIndex((x) => x.id === active.id);
+    const newIndex = basket.findIndex((x) => x.id === over.id);
+    if (oldIndex === -1 || newIndex === -1) return;
+    setBasket(arrayMove(basket, oldIndex, newIndex));
   };
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  );
 
   const removeFromBasket = (id) => {
     setBasket((prev) => prev.filter((x) => x.id !== id));
@@ -231,10 +327,54 @@ function QuestionListPage() {
             <Text>状态：</Text>
             <Select value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={STATUS_OPTIONS} style={{ width: 120 }} />
           </Space>
-          <Switch checked={showAnswer} onChange={setShowAnswer} checkedChildren="答案" unCheckedChildren="答案" />
-          <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
-          <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
+          <Space>
+            <Text>难度：</Text>
+            <Select
+              value={difficulty}
+              onChange={(v) => { setDifficulty(v); setPage(1); }}
+              options={[{ value: '', label: '全部难度' }, ...tagOptions.difficulty.options]}
+              style={{ width: 120 }}
+              allowClear
+            />
+          </Space>
+          <Space>
+            <Text>分类：</Text>
+            <Select
+              value={category}
+              onChange={(v) => { setCategory(v); setPage(1); }}
+              options={[{ value: '', label: '全部分类' }, ...tagOptions.category.options]}
+              style={{ width: 120 }}
+              allowClear
+            />
+          </Space>
+          <Space>
+            <Text>地区：</Text>
+            <Select
+              value={region}
+              onChange={(v) => { setRegion(v); setPage(1); }}
+              options={[{ value: '', label: '全部地区' }, ...tagOptions.region.options]}
+              style={{ width: 120 }}
+              allowClear
+            />
+          </Space>
+          <Space>
+            <Text>场景：</Text>
+            <Select
+              value={scenario}
+              onChange={(v) => { setScenario(v); setPage(1); }}
+              options={[{ value: '', label: '全部场景' }, ...tagOptions.scenario.options]}
+              style={{ width: 120 }}
+              allowClear
+            />
+          </Space>
         </Space>
+        <div style={{ marginTop: 8 }}>
+          <Space size="large">
+            <Switch checked={showAnswer} onChange={setShowAnswer} checkedChildren="答案" unCheckedChildren="答案" />
+            <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
+            <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
+          </Space>
+        </div>
       </Card>
 
       {/* 题目列表 */}
@@ -356,66 +496,22 @@ function QuestionListPage() {
         ) : (
           <div>
             <Text type="secondary" style={{ marginBottom: 8, display: 'block' }}>
-              共 {basket.length} 道题，已选 {basketSelectedIds.size} 道
+              共 {basket.length} 道题，已选 {basketSelectedIds.size} 道（支持拖拽排序）
             </Text>
-            <List
-              dataSource={basket}
-              renderItem={(item, index) => {
-                const q = item.question;
-                const typeInfo = QUESTION_TYPE_MAP[q.questionType] || { label: q.questionType, color: 'default' };
-                const preview = (q.questionBody || [])
-                  .filter((b) => b.type === 'text')
-                  .map((b) => b.content)
-                  .join('')
-                  .slice(0, 60);
-                return (
-                  <List.Item
-                    style={{ alignItems: 'flex-start', gap: 8 }}
-                    actions={[
-                      <Button
-                        key="up"
-                        type="text"
-                        size="small"
-                        icon={<UpOutlined />}
-                        disabled={index === 0}
-                        onClick={() => moveBasketItem(index, 'up')}
-                      />,
-                      <Button
-                        key="down"
-                        type="text"
-                        size="small"
-                        icon={<DownOutlined />}
-                        disabled={index === basket.length - 1}
-                        onClick={() => moveBasketItem(index, 'down')}
-                      />,
-                      <Button
-                        key="del"
-                        type="text"
-                        size="small"
-                        danger
-                        icon={<DeleteOutlined />}
-                        onClick={() => removeFromBasket(item.id)}
-                      />,
-                    ]}
-                  >
-                    <Checkbox
-                      checked={basketSelectedIds.has(item.id)}
-                      onChange={() => toggleBasketSelect(item.id)}
-                      style={{ marginRight: 8, marginTop: 4 }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <Space size={4} style={{ marginBottom: 4 }}>
-                        <Tag color={typeInfo.color}>{typeInfo.label}</Tag>
-                        <Text type="secondary">第 {index + 1} 题</Text>
-                      </Space>
-                      <div style={{ fontSize: 13, color: '#333' }}>
-                        {preview}{preview.length >= 60 ? '…' : ''}
-                      </div>
-                    </div>
-                  </List.Item>
-                );
-              }}
-            />
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
+              <SortableContext items={basket.map((x) => x.id)} strategy={verticalListSortingStrategy}>
+                {basket.map((item, index) => (
+                  <SortableBasketItem
+                    key={item.id}
+                    item={item}
+                    index={index}
+                    isSelected={basketSelectedIds.has(item.id)}
+                    onToggleSelect={toggleBasketSelect}
+                    onRemove={removeFromBasket}
+                  />
+                ))}
+              </SortableContext>
+            </DndContext>
           </div>
         )}
       </Drawer>

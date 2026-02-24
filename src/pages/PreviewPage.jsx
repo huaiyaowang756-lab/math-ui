@@ -2,14 +2,16 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   Button, Space, Typography, message, Empty, Switch, Row, Col,
-  Statistic, Card, Divider, Alert, Spin,
+  Statistic, Card, Divider, Alert, Spin, Select, Tag, Form, Collapse,
 } from 'antd';
 import {
   SaveOutlined, ArrowLeftOutlined, CheckCircleOutlined,
-  FileTextOutlined, FunctionOutlined,
+  FileTextOutlined, FunctionOutlined, SettingOutlined,
 } from '@ant-design/icons';
 import QuestionCard from '../components/QuestionCard';
 import { saveQuestions, getUploadTask } from '../api';
+import { useAllTagOptions } from '../hooks/useTags';
+import KnowledgePointSelect from '../components/KnowledgePointSelect';
 
 const { Title, Text } = Typography;
 
@@ -23,12 +25,15 @@ const TYPE_LABELS = {
 function PreviewPage() {
   const navigate = useNavigate();
   const [result, setResult] = useState(null);
+  const [task, setTask] = useState(null); // 任务信息，含 documentId，保存题目时记录来源试卷
   const [saving, setSaving] = useState(false);
   const [savingIndex, setSavingIndex] = useState(null); // 正在保存的单题索引
   const [savedIdByIndex, setSavedIdByIndex] = useState({}); // 已保存：index -> 题目 id
   const [showAnswer, setShowAnswer] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(true);
   const [showDetailed, setShowDetailed] = useState(false);
+  const [presets, setPresets] = useState({ difficulty: '', categories: [], regions: [], scenario: '', knowledgePoints: [] });
+  const tagOptions = useAllTagOptions();
 
   const [searchParams] = useSearchParams();
   const taskId = searchParams.get('task_id');
@@ -38,17 +43,27 @@ function PreviewPage() {
       if (taskId) {
         try {
           const res = await getUploadTask(taskId);
-          const task = res.task;
-          if (task?.status === 'completed' && task?.result) {
-            setResult(task.result);
-            sessionStorage.setItem('parseResult', JSON.stringify(task.result));
+          const t = res.task;
+          if (t?.status === 'completed' && t?.result) {
+            setResult(t.result);
+            setTask(t);
+            if (t.presets) {
+              setPresets({
+                difficulty: t.presets.difficulty || '',
+                categories: t.presets.categories || [],
+                regions: t.presets.regions || [],
+                scenario: t.presets.scenario || '',
+                knowledgePoints: t.presets.knowledgePoints || [],
+              });
+            }
+            sessionStorage.setItem('parseResult', JSON.stringify(t.result));
           } else {
             message.error('任务未完成或不存在');
-            navigate('/');
+            navigate('/upload');
           }
         } catch {
           message.error('加载任务失败');
-          navigate('/');
+          navigate('/upload');
         }
         return;
       }
@@ -56,11 +71,12 @@ function PreviewPage() {
       if (raw) {
         try {
           setResult(JSON.parse(raw));
+          setTask(null);
         } catch {
-          navigate('/');
+          navigate('/upload');
         }
       } else {
-        navigate('/');
+        navigate('/upload');
       }
     };
     loadResult();
@@ -82,12 +98,24 @@ function PreviewPage() {
   const handleSaveAll = async () => {
     setSaving(true);
     try {
-      const res = await saveQuestions({
+      const payload = {
         session_id,
         source_filename,
         asset_base_url,
         questions,
-      });
+        presets: {
+          difficulty: presets.difficulty || '',
+          categories: presets.categories || [],
+          regions: presets.regions || [],
+          scenario: presets.scenario || '',
+          knowledge_points: presets.knowledgePoints || [],
+        },
+      };
+      if (task?.documentId) {
+        payload.source_document_id = task.documentId;
+        payload.source_document_filename = source_filename;
+      }
+      const res = await saveQuestions(payload);
       if (res.success) {
         const byIndex = {};
         (res.ids || []).forEach((id, i) => { byIndex[i] = id; });
@@ -110,12 +138,24 @@ function PreviewPage() {
     if (!q) return;
     setSavingIndex(index);
     try {
-      const res = await saveQuestions({
+      const payload = {
         session_id,
         source_filename,
         asset_base_url,
         questions: [q],
-      });
+        presets: {
+          difficulty: presets.difficulty || '',
+          categories: presets.categories || [],
+          regions: presets.regions || [],
+          scenario: presets.scenario || '',
+          knowledge_points: presets.knowledgePoints || [],
+        },
+      };
+      if (task?.documentId) {
+        payload.source_document_id = task.documentId;
+        payload.source_document_filename = source_filename;
+      }
+      const res = await saveQuestions(payload);
       if (res.success && res.ids && res.ids[0]) {
         setSavedIdByIndex((prev) => ({ ...prev, [index]: res.ids[0] }));
         message.success('本题已保存（待校验状态）');
@@ -133,7 +173,7 @@ function PreviewPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <Space>
-          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/')}>
+          <Button icon={<ArrowLeftOutlined />} onClick={() => navigate('/upload')}>
             重新上传
           </Button>
           <Title level={4} style={{ margin: 0 }}>
@@ -186,6 +226,88 @@ function PreviewPage() {
           )}
         </Row>
       </Card>
+
+      {/* 预设字段（可修正） */}
+      <Collapse
+        size="small"
+        style={{ marginBottom: 16 }}
+        items={[{
+          key: 'presets',
+          label: (
+            <Space>
+              <SettingOutlined />
+              <span>题目属性预设（保存时自动应用到每道题）</span>
+              {presets.difficulty && <Tag color="red">{presets.difficulty}</Tag>}
+              {(presets.categories || []).map((c) => <Tag key={c} color="blue">{c}</Tag>)}
+              {(presets.regions || []).map((r) => <Tag key={r} color="green">{r}</Tag>)}
+              {presets.scenario && <Tag color="orange">{presets.scenario}</Tag>}
+            </Space>
+          ),
+          children: (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px 24px' }}>
+              <div>
+                <div style={{ marginBottom: 4, fontWeight: 500, fontSize: 13 }}>难度</div>
+                <Select
+                  allowClear
+                  placeholder="选择难度"
+                  value={presets.difficulty || undefined}
+                  onChange={(v) => setPresets((p) => ({ ...p, difficulty: v || '' }))}
+                  options={tagOptions.difficulty.options}
+                  style={{ width: '100%' }}
+                  showSearch
+                />
+              </div>
+              <div>
+                <div style={{ marginBottom: 4, fontWeight: 500, fontSize: 13 }}>场景</div>
+                <Select
+                  allowClear
+                  placeholder="选择场景"
+                  value={presets.scenario || undefined}
+                  onChange={(v) => setPresets((p) => ({ ...p, scenario: v || '' }))}
+                  options={tagOptions.scenario.options}
+                  style={{ width: '100%' }}
+                  showSearch
+                />
+              </div>
+              <div>
+                <div style={{ marginBottom: 4, fontWeight: 500, fontSize: 13 }}>分类</div>
+                <Select
+                  mode="multiple"
+                  allowClear
+                  placeholder="选择分类（可多选）"
+                  value={presets.categories || []}
+                  onChange={(v) => setPresets((p) => ({ ...p, categories: v || [] }))}
+                  options={tagOptions.category.options}
+                  style={{ width: '100%' }}
+                  showSearch
+                />
+              </div>
+              <div>
+                <div style={{ marginBottom: 4, fontWeight: 500, fontSize: 13 }}>地区</div>
+                <Select
+                  mode="multiple"
+                  allowClear
+                  placeholder="选择地区（可多选）"
+                  value={presets.regions || []}
+                  onChange={(v) => setPresets((p) => ({ ...p, regions: v || [] }))}
+                  options={tagOptions.region.options}
+                  style={{ width: '100%' }}
+                  showSearch
+                />
+              </div>
+              <div style={{ gridColumn: '1 / -1' }}>
+                <div style={{ marginBottom: 4, fontWeight: 500, fontSize: 13 }}>知识点</div>
+                <KnowledgePointSelect
+                  value={presets.knowledgePoints || []}
+                  onChange={(v) => setPresets((p) => ({ ...p, knowledgePoints: v || [] }))}
+                  placeholder="搜索并选择知识点（可多选）"
+                  style={{ width: '100%' }}
+                />
+              </div>
+            </div>
+          ),
+        }]}
+      />
 
       {/* 显示控制 */}
       <Card size="small" style={{ marginBottom: 16 }}>
