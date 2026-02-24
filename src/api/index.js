@@ -259,4 +259,78 @@ export async function sortKnowledgeNodes(ids) {
   return res.data;
 }
 
+// ── 题型管理 ──
+export async function getQuestionTypeTree() {
+  const res = await api.get('/question-types/tree/');
+  return res.data;
+}
+export async function listQuestionTypeNodes(parentId = '') {
+  const res = await api.get('/question-types/nodes/', { params: { parent_id: parentId } });
+  return res.data;
+}
+export async function getQuestionTypeNodesFlat() {
+  const res = await api.get('/question-types/nodes/flat/');
+  return res.data;
+}
+export async function createQuestionTypeNode(data) {
+  const res = await api.post('/question-types/nodes/create/', data);
+  return res.data;
+}
+export async function updateQuestionTypeNode(id, data) {
+  const res = await api.put(`/question-types/nodes/${id}/update/`, data);
+  return res.data;
+}
+export async function deleteQuestionTypeNode(id) {
+  const res = await api.delete(`/question-types/nodes/${id}/delete/`);
+  return res.data;
+}
+export async function sortQuestionTypeNodes(ids) {
+  const res = await api.post('/question-types/nodes/sort/', { ids });
+  return res.data;
+}
+export async function bindQuestionsToQuestionType(nodeId, questionIds) {
+  const res = await api.post(`/question-types/nodes/${nodeId}/bind-questions/`, { questionIds });
+  return res.data;
+}
+export async function getBoundQuestionIds(nodeId) {
+  const res = await api.get(`/question-types/nodes/${nodeId}/bound-ids/`);
+  return res.data;
+}
+
+// ── 运维 ──
+/** 手动构建向量索引 */
+export async function buildVectors() {
+  const res = await api.post('/ops/build-vectors/', {}, { timeout: 300000 });
+  return res.data;
+}
+
+// ── 大模型管理 ──
+export async function listLLMModels() {
+  const res = await api.get('/llm-models/');
+  return res.data?.models || [];
+}
+export async function createLLMModel(data) {
+  const res = await api.post('/llm-models/create/', data);
+  return res.data;
+}
+export async function getLLMModel(id) {
+  const res = await api.get(`/llm-models/${id}/`);
+  return res.data;
+}
+export async function updateLLMModel(id, data) {
+  const res = await api.put(`/llm-models/${id}/update/`, data);
+  return res.data;
+}
+export async function deleteLLMModel(id) {
+  const res = await api.delete(`/llm-models/${id}/delete/`);
+  return res.data;
+}
+
+// ── 题目推荐 ──
+/** 根据用户输入推荐题目 */
+export async function recommendQuestions(query, limit = 5) {
+  const res = await api.post('/questions/recommend/', { query, limit });
+  return res.data;
+}
+
 export default api;

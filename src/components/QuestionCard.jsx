@@ -43,8 +43,10 @@ function QuestionCard({
     index, questionType, questionBody, answer, analysis, detailedSolution,
     sourceDocumentId, sourceDocumentFilename,
     difficulty, categories, regions, scenario, knowledgePoints, knowledgePointDetails, description, features,
+    questionTypeIds, questionTypeDetails,
   } = question;
   const kpDisplay = knowledgePointDetails || (knowledgePoints || []).map((kp) => ({ id: kp, name: kp }));
+  const qtDisplay = questionTypeDetails || (questionTypeIds || []).map((id) => ({ id, name: id }));
   const featureList = features || [];
   const typeInfo = QUESTION_TYPE_MAP[questionType] || { label: questionType || '未知', color: 'default' };
   const hasSourceDoc = !!sourceDocumentId;
@@ -57,7 +59,7 @@ function QuestionCard({
 
   const hasMetadata = difficulty || (categories && categories.length > 0) ||
     (regions && regions.length > 0) || scenario ||
-    (kpDisplay && kpDisplay.length > 0) || description || featureList.length > 0;
+    (kpDisplay && kpDisplay.length > 0) || (qtDisplay && qtDisplay.length > 0) || description || featureList.length > 0;
 
   const extraButtons = [];
   if (previewSave && onSave) {
@@ -159,6 +161,9 @@ function QuestionCard({
           {scenario && <Tag color="orange">{scenario}</Tag>}
           {(categories || []).map((c) => <Tag key={`cat-${c}`} color="blue">{c}</Tag>)}
           {(regions || []).map((r) => <Tag key={`reg-${r}`} color="green">{r}</Tag>)}
+          {qtDisplay && qtDisplay.length > 0 && qtDisplay.map((qt) => (
+            <Tag key={`qt-${qt.id}`} color="cyan">{qt.name}</Tag>
+          ))}
           {hasSourceDoc && (
             <Tag icon={<FileTextOutlined />} color="default">
               来源：{sourceDocumentFilename || '原试卷'}
@@ -168,7 +173,7 @@ function QuestionCard({
       }
       extra={extraButtons.length ? <Space size="small">{extraButtons}</Space> : null}
     >
-      {(description || (kpDisplay && kpDisplay.length > 0) || featureList.length > 0) && (
+      {(description || (kpDisplay && kpDisplay.length > 0) || (qtDisplay && qtDisplay.length > 0) || featureList.length > 0) && (
         <div style={{ marginBottom: 8, padding: '6px 0', borderBottom: '1px solid #f0f0f0', fontSize: 13 }}>
           {description && (
             <div style={{ color: '#666', marginBottom: 4 }}>

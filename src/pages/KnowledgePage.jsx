@@ -1,15 +1,20 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Typography, Spin, message, Button, Space, Input, Empty, Dropdown,
-  Modal, Segmented, Card,
+  Modal, Segmented, Card, Tabs, Drawer,
 } from 'antd';
 import {
   PlusOutlined, EditOutlined, DeleteOutlined, ReloadOutlined,
-  MoreOutlined, PlusCircleFilled, MinusCircleFilled,
+  MoreOutlined, PlusCircleFilled, MinusCircleFilled, LinkOutlined,
 } from '@ant-design/icons';
 import {
   getKnowledgeTree, createKnowledgeNode, updateKnowledgeNode, deleteKnowledgeNode,
+  getQuestionTypeTree, createQuestionTypeNode, updateQuestionTypeNode, deleteQuestionTypeNode,
+  listQuestions,
 } from '../api';
+import QuestionSelectPanel from '../components/QuestionSelectPanel';
+import QuestionCard from '../components/QuestionCard';
 
 const { Title } = Typography;
 
@@ -64,6 +69,8 @@ function TreeNode({
   onFinishEdit,
   onAddChild,
   onDelete,
+  onBindQuestions,
+  onNodeClick,
   addingParentId,
   newNodeName,
   onNewNodeNameChange,
@@ -126,6 +133,9 @@ function TreeNode({
           label: '重命名',
           onClick: () => onStartEdit(node.id),
         },
+        ...(onBindQuestions
+          ? [{ key: 'bind', icon: <LinkOutlined />, label: '绑定题目', onClick: () => onBindQuestions(node) }]
+          : []),
         { type: 'divider' },
         {
           key: 'delete',
@@ -157,6 +167,7 @@ function TreeNode({
         onMouseEnter={(e) => { e.currentTarget.style.background = '#f5f5f5'; }}
         onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
         onDoubleClick={handleDoubleClick}
+        onClick={() => { if (onNodeClick && !isEditing) onNodeClick(node); }}
       >
         {/* 展开/折叠图标 */}
         <span
@@ -250,6 +261,8 @@ function TreeNode({
               onFinishEdit={onFinishEdit}
               onAddChild={onAddChild}
               onDelete={onDelete}
+              onBindQuestions={onBindQuestions}
+              onNodeClick={onNodeClick}
               addingParentId={addingParentId}
               newNodeName={newNodeName}
               onNewNodeNameChange={onNewNodeNameChange}
@@ -318,7 +331,7 @@ function TreeNode({
   );
 }
 
-function KnowledgePage() {
+function KnowledgeTreePanel() {
   const [tree, setTree] = useState([]);
   const [loading, setLoading] = useState(true);
   const [editMode, setEditMode] = useState(false);
@@ -559,6 +572,297 @@ function KnowledgePage() {
           opacity: 1 !important;
         }
       `}</style>
+    </div>
+  );
+}
+
+function QuestionTypeTreePanel() {
+  const [tree, setTree] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [editMode, setEditMode] = useState(false);
+  const [expanded, setExpanded] = useState(new Set());
+  const [editingId, setEditingId] = useState(null);
+  const [addingParentId, setAddingParentId] = useState(null);
+  const [newNodeName, setNewNodeName] = useState('');
+  const [bindPanelOpen, setBindPanelOpen] = useState(false);
+  const [bindNode, setBindNode] = useState(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [drawerNode, setDrawerNode] = useState(null);
+  const [drawerQuestions, setDrawerQuestions] = useState([]);
+  const [drawerLoading, setDrawerLoading] = useState(false);
+  const addInputRef = useRef(null);
+
+  const fetchTree = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await getQuestionTypeTree();
+      setTree(res.tree || []);
+    } catch {
+      message.error('加载题型数据失败');
+      setTree([]);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchTree();
+  }, [fetchTree]);
+
+  useEffect(() => {
+    if (addingParentId !== null && addInputRef.current) addInputRef.current.focus();
+  }, [addingParentId]);
+
+  const handleToggle = (id) => {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const expandTo = (id) => {
+    setExpanded((prev) => { const next = new Set(prev); next.add(id); return next; });
+  };
+
+  const handleAddChild = (parentId) => {
+    setAddingParentId(parentId);
+    setNewNodeName('');
+    if (parentId) expandTo(parentId);
+  };
+
+  const handleAddRootNode = () => {
+    setAddingParentId('__root__');
+    setNewNodeName('');
+  };
+
+  const handleConfirmAdd = async () => {
+    const name = newNodeName.trim();
+    if (!name) { setAddingParentId(null); return; }
+    const parentId = addingParentId === '__root__' ? '' : addingParentId;
+    try {
+      const newNode = await createQuestionTypeNode({ name, parentId: parentId || undefined });
+      if (parentId) {
+        setTree((prev) => insertChild(prev, parentId, { ...newNode, children: newNode.children || [] }));
+        expandTo(parentId);
+      } else {
+        setTree((prev) => [...prev, { ...newNode, children: newNode.children || [] }]);
+      }
+      message.success('节点已添加');
+    } catch (err) {
+      message.error(err.response?.data?.error || '添加失败');
+    }
+    setAddingParentId(null);
+    setNewNodeName('');
+  };
+
+  const handleStartEdit = (id) => setEditingId(id);
+
+  const handleFinishEdit = async (id, newName) => {
+    setEditingId(null);
+    if (!newName) return;
+    try {
+      await updateQuestionTypeNode(id, { name: newName });
+      setTree((prev) => updateNodeInTree(prev, id, { name: newName }));
+    } catch (err) {
+      message.error(err.response?.data?.error || '重命名失败');
+    }
+  };
+
+  const handleDelete = (id, name) => {
+    Modal.confirm({
+      title: '确定删除？',
+      content: `将删除节点「${name}」及其所有子节点，此操作不可恢复。`,
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: async () => {
+        try {
+          await deleteQuestionTypeNode(id);
+          setTree((prev) => removeNodeFromTree(prev, id));
+          message.success('已删除');
+        } catch (err) {
+          message.error(err.response?.data?.error || '删除失败');
+        }
+      },
+    });
+  };
+
+  const handleBindQuestions = (node) => {
+    setBindNode(node);
+    setBindPanelOpen(true);
+  };
+
+  const handleNodeClick = useCallback((node) => {
+    setDrawerNode(node);
+    setDrawerOpen(true);
+  }, []);
+
+  const fetchDrawerQuestions = useCallback(async () => {
+    if (!drawerNode) return;
+    setDrawerLoading(true);
+    try {
+      const res = await listQuestions({ question_type_tag: drawerNode.id, page_size: 100 });
+      setDrawerQuestions(res.questions || []);
+    } catch {
+      message.error('加载题目失败');
+      setDrawerQuestions([]);
+    } finally {
+      setDrawerLoading(false);
+    }
+  }, [drawerNode]);
+
+  useEffect(() => {
+    if (drawerOpen && drawerNode) {
+      fetchDrawerQuestions();
+    }
+  }, [drawerOpen, drawerNode, fetchDrawerQuestions]);
+
+  const expandAll = () => {
+    const allIds = new Set();
+    const walk = (nodes) => {
+      nodes.forEach((n) => {
+        if (n.children?.length) { allIds.add(n.id); walk(n.children); }
+      });
+    };
+    walk(tree);
+    setExpanded(allIds);
+  };
+
+  const collapseAll = () => setExpanded(new Set());
+
+  const handleCancelAdd = () => {
+    setAddingParentId(null);
+    setNewNodeName('');
+  };
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <Title level={4} style={{ margin: 0 }}>题型管理</Title>
+        <Space>
+          <Button size="small" onClick={expandAll}>全部展开</Button>
+          <Button size="small" onClick={collapseAll}>全部折叠</Button>
+          <Segmented
+            options={[{ label: '预览', value: false }, { label: '编辑', value: true }]}
+            value={editMode}
+            onChange={setEditMode}
+          />
+          <Button icon={<ReloadOutlined />} onClick={fetchTree}>刷新</Button>
+        </Space>
+      </div>
+
+      <Card styles={{ body: { padding: '12px 16px' } }}>
+        <Spin spinning={loading}>
+          {tree.length === 0 && !loading ? (
+            <Empty description="暂无题型节点，切换到编辑模式后点击下方添加" />
+          ) : (
+            <div className="knowledge-tree">
+              {tree.map((node) => (
+                <TreeNode
+                  key={node.id}
+                  node={node}
+                  depth={0}
+                  expanded={expanded}
+                  onToggle={handleToggle}
+                  editMode={editMode}
+                  editingId={editingId}
+                  onStartEdit={handleStartEdit}
+                  onFinishEdit={handleFinishEdit}
+                  onAddChild={handleAddChild}
+                  onDelete={handleDelete}
+                  onBindQuestions={handleBindQuestions}
+                  onNodeClick={handleNodeClick}
+                  addingParentId={addingParentId}
+                  newNodeName={newNodeName}
+                  onNewNodeNameChange={setNewNodeName}
+                  onConfirmAdd={handleConfirmAdd}
+                  onCancelAdd={handleCancelAdd}
+                  addInputRef={addInputRef}
+                />
+              ))}
+            </div>
+          )}
+
+          {editMode && addingParentId === '__root__' && (
+            <div style={{ display: 'flex', alignItems: 'center', paddingLeft: 32, paddingTop: 4, paddingBottom: 4, minHeight: 36 }}>
+              <Input
+                ref={addInputRef}
+                size="small"
+                placeholder="输入节点名称，回车确认"
+                value={newNodeName}
+                onChange={(e) => setNewNodeName(e.target.value)}
+                onBlur={handleConfirmAdd}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleConfirmAdd();
+                  else if (e.key === 'Escape') handleCancelAdd();
+                }}
+                style={{ maxWidth: 400 }}
+              />
+            </div>
+          )}
+
+          {editMode && addingParentId === null && (
+            <Button type="dashed" icon={<PlusOutlined />} onClick={handleAddRootNode} style={{ marginTop: 8 }} block>
+              添加根节点
+            </Button>
+          )}
+        </Spin>
+      </Card>
+
+      <QuestionSelectPanel
+        open={bindPanelOpen}
+        onClose={() => { setBindPanelOpen(false); setBindNode(null); }}
+        nodeId={bindNode?.id}
+        nodeName={bindNode?.name}
+        onBound={fetchTree}
+      />
+
+      <Drawer
+        title={`已绑定题目 - ${drawerNode?.name || ''}`}
+        placement="right"
+        width={560}
+        open={drawerOpen}
+        onClose={() => { setDrawerOpen(false); setDrawerNode(null); }}
+        extra={
+          <Button type="primary" size="small" onClick={() => { if (drawerNode) { handleBindQuestions(drawerNode); setDrawerOpen(false); } }}>绑定更多题目</Button>
+        }
+      >
+        <Spin spinning={drawerLoading}>
+          {drawerQuestions.length === 0 && !drawerLoading ? (
+            <Empty description="该节点暂无绑定题目" />
+          ) : (
+            <Space direction="vertical" style={{ width: '100%' }} size={12}>
+              {drawerQuestions.map((q) => (
+                <QuestionCard key={q.id} question={q} status={q.status} showAnswer={false} showAnalysis={false} showDetailed={false} />
+              ))}
+            </Space>
+          )}
+        </Spin>
+      </Drawer>
+    </div>
+  );
+}
+
+function KnowledgePage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tabFromUrl = searchParams.get('tab');
+  const activeKey = tabFromUrl === 'questionTypes' ? 'questionTypes' : 'knowledge';
+
+  return (
+    <div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+        <Title level={3} style={{ margin: 0 }}>{activeKey === 'questionTypes' ? '题型管理' : '知识管理'}</Title>
+      </div>
+      <Tabs
+        activeKey={activeKey}
+        onChange={(key) => setSearchParams(key === 'questionTypes' ? { tab: 'questionTypes' } : {})}
+        items={[
+          { key: 'knowledge', label: '知识管理', children: <KnowledgeTreePanel /> },
+          { key: 'questionTypes', label: '题型管理', children: <QuestionTypeTreePanel /> },
+        ]}
+      />
     </div>
   );
 }

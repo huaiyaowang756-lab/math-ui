@@ -25,7 +25,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import QuestionCard from '../components/QuestionCard';
 import { QuestionCardEdit } from '../components/QuestionEditDrawer';
-import { listQuestions, deleteQuestion, deleteBatch, updateQuestion, exportQuestions } from '../api';
+import { listQuestions, deleteQuestion, deleteBatch, updateQuestion, exportQuestions, getQuestionTypeNodesFlat } from '../api';
 import { useAllTagOptions } from '../hooks/useTags';
 
 const { Title, Text } = Typography;
@@ -133,7 +133,13 @@ function QuestionListPage() {
   const [category, setCategory] = useState('');
   const [region, setRegion] = useState('');
   const [scenario, setScenario] = useState('');
+  const [questionTypeTag, setQuestionTypeTag] = useState('');
+  const [questionTypeNodes, setQuestionTypeNodes] = useState([]);
   const tagOptions = useAllTagOptions();
+
+  useEffect(() => {
+    getQuestionTypeNodesFlat().then((r) => setQuestionTypeNodes(r.nodes || []));
+  }, []);
   const [showAnswer, setShowAnswer] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showDetailed, setShowDetailed] = useState(false);
@@ -156,6 +162,7 @@ function QuestionListPage() {
       if (category) params.category = category;
       if (region) params.region = region;
       if (scenario) params.scenario = scenario;
+      if (questionTypeTag) params.question_type_tag = questionTypeTag;
       const res = await listQuestions(params);
       setQuestions(res.questions || []);
       setTotal(res.total || 0);
@@ -164,7 +171,7 @@ function QuestionListPage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, questionType, status, difficulty, category, region, scenario]);
+  }, [page, pageSize, questionType, status, difficulty, category, region, scenario, questionTypeTag]);
 
   useEffect(() => {
     fetchData();
@@ -326,6 +333,19 @@ function QuestionListPage() {
           <Space>
             <Text>状态：</Text>
             <Select value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={STATUS_OPTIONS} style={{ width: 120 }} />
+          </Space>
+          <Space>
+            <Text>题型节点：</Text>
+            <Select
+              value={questionTypeTag}
+              onChange={(v) => { setQuestionTypeTag(v); setPage(1); }}
+              options={[
+                { value: '', label: '全部' },
+                ...questionTypeNodes.map((n) => ({ value: n.id, label: n.path || n.name })),
+              ]}
+              style={{ width: 160 }}
+              allowClear
+            />
           </Space>
           <Space>
             <Text>难度：</Text>

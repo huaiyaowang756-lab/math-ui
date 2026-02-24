@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation, Navigate } from 'react-router-dom';
 import { Layout, Menu, theme, ConfigProvider } from 'antd';
 import {
-  UploadOutlined, UnorderedListOutlined, BookOutlined, ApartmentOutlined, FileTextOutlined, TagsOutlined,
+  UploadOutlined, UnorderedListOutlined, BookOutlined, ApartmentOutlined, FileTextOutlined, TagsOutlined, AppstoreOutlined, ToolOutlined,
 } from '@ant-design/icons';
 import UploadPage from './pages/UploadPage';
 import DocumentManagePage from './pages/DocumentManagePage';
@@ -10,6 +10,7 @@ import PreviewPage from './pages/PreviewPage';
 import QuestionListPage from './pages/QuestionListPage';
 import KnowledgePage from './pages/KnowledgePage';
 import TagManagePage from './pages/TagManagePage';
+import OpsPage from './pages/OpsPage';
 import './App.css';
 
 const { Header, Sider, Content } = Layout;
@@ -23,20 +24,27 @@ function AppContent() {
     { key: '/documents', icon: <FileTextOutlined />, label: <Link to="/documents">试卷管理</Link> },
     { key: '/tags', icon: <TagsOutlined />, label: <Link to="/tags">标签管理</Link> },
     { key: '/knowledge', icon: <ApartmentOutlined />, label: <Link to="/knowledge">知识管理</Link> },
+    { key: '/question-types', icon: <AppstoreOutlined />, label: <Link to="/knowledge?tab=questionTypes">题型管理</Link> },
     { key: '/upload', icon: <UploadOutlined />, label: <Link to="/upload">导入试题</Link> },
+    { key: '/ops', icon: <ToolOutlined />, label: <Link to="/ops">运维</Link> },
   ];
 
   // 当前选中的菜单项
+  const isQuestionTypes = location.pathname === '/knowledge' && location.search.includes('tab=questionTypes');
   const selectedKey = location.pathname.startsWith('/questions')
     ? '/questions'
     : location.pathname.startsWith('/documents')
     ? '/documents'
     : location.pathname.startsWith('/tags')
     ? '/tags'
+    : isQuestionTypes
+    ? '/question-types'
     : location.pathname.startsWith('/knowledge')
     ? '/knowledge'
     : location.pathname.startsWith('/upload')
     ? '/upload'
+    : location.pathname.startsWith('/ops')
+    ? '/ops'
     : location.pathname.startsWith('/preview')
     ? '/upload'
     : location.pathname;
@@ -76,6 +84,7 @@ function AppContent() {
             <Route path="/documents" element={<DocumentManagePage />} />
             <Route path="/tags" element={<TagManagePage />} />
             <Route path="/knowledge" element={<KnowledgePage />} />
+            <Route path="/ops" element={<OpsPage />} />
           </Routes>
         </Content>
       </Layout>
