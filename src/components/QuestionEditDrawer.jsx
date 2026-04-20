@@ -120,7 +120,7 @@ function LivePreview({ formData, assetBaseUrl, questionIndex = 1 }) {
           return (
             <div key={key} style={label ? { marginTop: 12, paddingTop: 12, borderTop: '1px solid #f0f0f0' } : undefined}>
               {label && <strong className="section-label" style={{ color: '#4f46e5', marginRight: 4 }}>{label}</strong>}
-              <span className="content-blocks question-body" style={{ fontSize: 15, lineHeight: 1.8, whiteSpace: 'pre-line' }}>
+              <span className="content-blocks question-body" style={{ fontSize: 15, lineHeight: 1.8, whiteSpace: 'pre-wrap', tabSize: 8 }}>
                 {blocks.map((block, i) => (
                   <ContentBlock key={i} block={block} assetBaseUrl={assetBaseUrl} />
                 ))}

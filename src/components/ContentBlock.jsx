@@ -6,7 +6,12 @@ import 'katex/dist/katex.min.css';
  */
 function ContentBlock({ block, assetBaseUrl = '' }) {
   if (block.type === 'text') {
-    return <span>{block.content}</span>;
+    const content = block.content ?? '';
+    return (
+      <span style={{ whiteSpace: 'pre-wrap', wordBreak: 'break-word', tabSize: 8 }}>
+        {content}
+      </span>
+    );
   }
 
   if (block.type === 'latex' && block.content) {

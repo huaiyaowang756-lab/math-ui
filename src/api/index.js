@@ -130,6 +130,24 @@ export async function recognizeFormulaUrl(imageUrl) {
 }
 
 /**
+ * 调用 AI 修复 LaTeX（豆包）
+ * @param {string} latex
+ * @param {string} context
+ * @param {string|null} llmModel
+ * @returns {Promise<{ latex: string }>}
+ */
+export async function fixFormulaLatex(latex, context = '', llmModel = null) {
+  const res = await api.post('/formula/fix-latex/', {
+    latex,
+    context,
+    llm_model: llmModel || undefined,
+  }, {
+    timeout: 60000,
+  });
+  return res.data;
+}
+
+/**
  * 导出选中题目为 Word 文档
  * @param {string[]} ids - 题目 ID 列表
  * @param {'teacher'|'student'|'normal'} mode - 导出模式

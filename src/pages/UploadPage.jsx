@@ -22,7 +22,7 @@ const STATUS_MAP = {
 
 function UploadPage() {
   const navigate = useNavigate();
-  const [useLatex, setUseLatex] = useState(false);
+  const [useLatex, setUseLatex] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [tasks, setTasks] = useState([]);
@@ -118,7 +118,7 @@ function UploadPage() {
           <Text type="secondary">
             {useLatex
               ? 'WMF 公式将通过 OCR 转为 LaTeX 渲染（需要 pix2tex）'
-              : 'WMF 公式将保留为 PNG 图片（默认）'}
+              : 'WMF 公式将保留为 PNG 图片'}
           </Text>
         </Space>
 
@@ -232,7 +232,7 @@ function UploadPage() {
             <li>上传 .docx 格式的数学试卷文档，大文件不会超时，采用异步解析</li>
             <li>上传后在上方任务列表中查看解析状态和进度，可刷新页面查看最新状态</li>
             <li>解析完成后点击「进入」查看题目预览，确认后可保存到数据库</li>
-            <li>WMF 公式默认保留为 PNG 图片，也可切换为 LaTeX 渲染</li>
+            <li>WMF 公式默认转为 LaTeX 渲染，也可切换为保留 PNG 图片</li>
           </ul>
         }
       />

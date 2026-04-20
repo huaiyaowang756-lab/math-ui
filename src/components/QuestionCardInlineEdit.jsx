@@ -2,11 +2,11 @@ import { useState, useEffect, useRef } from 'react';
 import {
   Card, Select, Input, InputNumber, Button, Space, Typography, message, Image, Divider, Form,
 } from 'antd';
-import { PlusOutlined, DeleteOutlined, CheckOutlined, PictureOutlined, SwapOutlined } from '@ant-design/icons';
+import { PlusOutlined, DeleteOutlined, CheckOutlined, PictureOutlined, SwapOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import ContentBlock from './ContentBlock';
-import { recognizeFormulaImage, recognizeFormulaUrl } from '../api';
+import { recognizeFormulaImage, recognizeFormulaUrl, fixFormulaLatex } from '../api';
 import { useAllTagOptions } from '../hooks/useTags';
 import KnowledgePointSelect from './KnowledgePointSelect';
 
@@ -28,6 +28,7 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
   const [uploadingFormula, setUploadingFormula] = useState(false);
   const [formulaPreviewUrl, setFormulaPreviewUrl] = useState(null);
   const [convertingToLatex, setConvertingToLatex] = useState(false);
+  const [fixingLatex, setFixingLatex] = useState(false);
   const [convertedFromImage, setConvertedFromImage] = useState(null); // 转换前的原始图片块，用于对比
 
   useEffect(() => () => {
@@ -134,6 +135,29 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
     }
   };
 
+  /** 使用豆包修复当前 LaTeX */
+  const handleFixLatexByAI = async () => {
+    const src = (block.content || '').trim();
+    if (!src) {
+      message.warning('请先输入需要修复的 LaTeX');
+      return;
+    }
+    setFixingLatex(true);
+    try {
+      const res = await fixFormulaLatex(src);
+      if (res?.latex) {
+        onChange({ ...block, content: res.latex });
+        message.success('AI 修复完成');
+      } else {
+        message.error(res?.error || 'AI 修复失败');
+      }
+    } catch (err) {
+      message.error(err.response?.data?.error || 'AI 修复失败');
+    } finally {
+      setFixingLatex(false);
+    }
+  };
+
   // 展示态：扁平块 + 编辑入口；换行节点不渲染，仅占位使后续节点新起一行
   if (!isActive) {
     const rawContent = block.content || '';
@@ -194,6 +218,14 @@ function EditableBlock({ block, isActive, onSelect, onChange, onRemove, onDone, 
                   onClick={() => formulaUploadRef.current?.click()}
                 >
                   上传公式截图
+                </Button>
+                <Button
+                  size="small"
+                  icon={<ThunderboltOutlined />}
+                  loading={fixingLatex}
+                  onClick={handleFixLatexByAI}
+                >
+                  AI 修复
                 </Button>
                 {formulaPreviewUrl && (
                   <span
