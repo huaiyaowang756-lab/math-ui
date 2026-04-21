@@ -3,14 +3,14 @@ import { useNavigate } from 'react-router-dom';
 import katex from 'katex';
 import {
   Typography, Select, Button, Pagination, Empty, Spin, Card, Modal, Form,
-  Input, Tag, message, Table, Space, Upload, Breadcrumb, List, Switch, Tooltip, Dropdown,
+  Input, Tag, message, Table, Space, Upload, Breadcrumb, List, Switch, Tooltip, Dropdown, TreeSelect,
 } from 'antd';
 import {
   ReloadOutlined, UploadOutlined, DeleteOutlined, EditOutlined, FileOutlined,
   EyeOutlined, DownloadOutlined, ThunderboltOutlined, FolderOutlined, PlusOutlined, MoreOutlined,
 } from '@ant-design/icons';
 import {
-  uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
+  uploadDocument, listDocuments, getDocument, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
   copyDocument, listUploadTasks, getUploadTask, fixFormulaLatex, saveQuestions, updateUploadTask,
   listQuestions, finalizeDocumentQuestions, updateQuestion, checkQuestionDuplicates,
 } from '../api';
@@ -31,6 +31,7 @@ const QUESTION_STATUS_OPTIONS = [
   { value: 'unimported', label: '题目未入库' },
   { value: 'imported', label: '题目已入库' },
 ];
+const ROOT_FOLDER_VALUE = '__ROOT__';
 
 function hasLatexRenderError(content = '') {
   try {
@@ -96,6 +97,12 @@ function DocumentManagePage() {
   const [dropFolderId, setDropFolderId] = useState('');
   const [editingFileExt, setEditingFileExt] = useState('');
   const [duplicateInBankByIndex, setDuplicateInBankByIndex] = useState({});
+  const [selectedRowKeys, setSelectedRowKeys] = useState([]);
+  const [batchMoveOpen, setBatchMoveOpen] = useState(false);
+  const [batchMoveTargetParentId, setBatchMoveTargetParentId] = useState(undefined);
+  const [batchMoving, setBatchMoving] = useState(false);
+  const [folderTreeData, setFolderTreeData] = useState([]);
+  const [folderTreeLoading, setFolderTreeLoading] = useState(false);
   const isPreviewFromQuestionBank = !!(previewDoc?.questionIds && previewDoc.questionIds.length > 0);
   const previewLatexErrorCount = useMemo(() => {
     const questions = previewResult?.questions || [];
@@ -149,6 +156,9 @@ function DocumentManagePage() {
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+  useEffect(() => {
+    setSelectedRowKeys([]);
+  }, [currentFolderId, page, pageSize, docType, questionStatus]);
 
   useEffect(() => {
     fetchParseTasks();
@@ -621,6 +631,159 @@ function DocumentManagePage() {
       message.error(err.response?.data?.error || '粘贴失败');
     }
   };
+  const fetchFoldersByParent = useCallback(async (parentId = '') => {
+    const res = await listDocuments({ page: 1, page_size: 1000, parent_id: parentId });
+    return (res.documents || []).filter((d) => d.isFolder);
+  }, []);
+  const toLazyTreeNodes = (folders = []) => folders.map((folder) => ({
+    title: folder.filename || '未命名文件夹',
+    value: folder.id,
+    key: folder.id,
+    isLeaf: false,
+    children: undefined,
+  }));
+  const replaceTreeNodeChildren = (nodes, targetKey, children) => nodes.map((node) => {
+    if (node.key === targetKey) {
+      return {
+        ...node,
+        children,
+        isLeaf: children.length === 0,
+      };
+    }
+    if (Array.isArray(node.children) && node.children.length > 0) {
+      return {
+        ...node,
+        children: replaceTreeNodeChildren(node.children, targetKey, children),
+      };
+    }
+    return node;
+  });
+  const openBatchMoveModal = async () => {
+    if (!selectedRowKeys.length) {
+      message.warning('请先选择要移动的文件或文件夹');
+      return;
+    }
+    setBatchMoveOpen(true);
+    setBatchMoveTargetParentId(undefined);
+    setFolderTreeLoading(true);
+    try {
+      const rootFolders = await fetchFoldersByParent('');
+      setFolderTreeData(toLazyTreeNodes(rootFolders));
+    } catch {
+      setFolderTreeData([]);
+      message.error('加载目录树失败');
+    } finally {
+      setFolderTreeLoading(false);
+    }
+  };
+  const handleLoadFolderTreeData = async (treeNode) => {
+    if (Array.isArray(treeNode.children)) return;
+    const parentId = treeNode.value || '';
+    const childFolders = await fetchFoldersByParent(parentId);
+    const children = toLazyTreeNodes(childFolders);
+    setFolderTreeData((prev) => replaceTreeNodeChildren(prev, treeNode.key, children));
+  };
+  const handleBatchMove = async () => {
+    if (batchMoveTargetParentId === undefined) {
+      message.warning('请选择目标目录');
+      return;
+    }
+    const rows = documents.filter((d) => selectedRowKeys.includes(d.id));
+    if (!rows.length) {
+      message.warning('未找到可移动对象，请重新选择');
+      return;
+    }
+    const targetParentId = batchMoveTargetParentId === ROOT_FOLDER_VALUE ? '' : (batchMoveTargetParentId || '');
+    const candidates = rows.filter((r) => (r.parentId || '') !== targetParentId);
+    if (!candidates.length) {
+      message.warning('所选对象已在目标目录中');
+      return;
+    }
+    setBatchMoving(true);
+    const movedIds = [];
+    const failedItems = [];
+    for (let i = 0; i < candidates.length; i += 1) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await updateDocument(candidates[i].id, { parentId: targetParentId });
+        const actualParentId = res?.document?.parentId || '';
+        if (actualParentId === targetParentId) movedIds.push(candidates[i].id);
+        else failedItems.push({ id: candidates[i].id, name: candidates[i].filename || '未命名', reason: '目标目录校验失败' });
+      } catch (err) {
+        failedItems.push({
+          id: candidates[i].id,
+          name: candidates[i].filename || '未命名',
+          reason: err?.response?.data?.error || '移动失败',
+        });
+      }
+    }
+    // 二次核验：避免“看起来移动了，实际 parentId 不一致”
+    const verifiedMovedIds = [];
+    for (let i = 0; i < movedIds.length; i += 1) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const detail = await getDocument(movedIds[i]);
+        if ((detail?.document?.parentId || '') === targetParentId) verifiedMovedIds.push(movedIds[i]);
+        else {
+          failedItems.push({
+            id: movedIds[i],
+            name: detail?.document?.filename || '未命名',
+            reason: '移动后父目录不一致',
+          });
+        }
+      } catch {
+        failedItems.push({
+          id: movedIds[i],
+          name: '未命名',
+          reason: '移动后校验失败',
+        });
+      }
+    }
+    setBatchMoving(false);
+    if (verifiedMovedIds.length > 0) message.success(`已移动 ${verifiedMovedIds.length} 项`);
+    if (failedItems.length > 0) {
+      const preview = failedItems.slice(0, 3).map((x) => `${x.name}：${x.reason}`).join('；');
+      message.warning(`${failedItems.length} 项移动失败${preview ? `（${preview}${failedItems.length > 3 ? '…' : ''}）` : ''}`);
+    }
+    setBatchMoveOpen(false);
+    setSelectedRowKeys([]);
+    const resolveFolderPath = async (folderId) => {
+      const chain = [];
+      let currentId = folderId || '';
+      while (currentId) {
+        // eslint-disable-next-line no-await-in-loop
+        const res = await getDocument(currentId);
+        const doc = res?.document;
+        if (!doc || !doc.isFolder) break;
+        chain.push({ id: doc.id, name: doc.filename || '未命名文件夹' });
+        currentId = doc.parentId || '';
+      }
+      return [{ id: '', name: '试卷管理' }, ...chain.reverse()];
+    };
+    // 仅在存在成功移动项时跳转到目标目录
+    try {
+      if (verifiedMovedIds.length > 0) {
+        const nextPath = await resolveFolderPath(targetParentId);
+        setFolderPath(nextPath);
+        setPage(1);
+        setDocType('');
+        setQuestionStatus('');
+        // 直接按目标目录拉取，避免 fetchData 闭包仍使用旧 currentFolderId
+        const listRes = await listDocuments({
+          page: 1,
+          page_size: pageSize,
+          parent_id: targetParentId,
+        });
+        setDocuments(listRes.documents || []);
+        setTotal(listRes.total || 0);
+      }
+    } catch {
+      // ignore path resolve failure
+    }
+    if (verifiedMovedIds.length === 0) {
+      fetchData();
+    }
+  };
 
   const normalizeFolderTreeRoots = (raw) => {
     if (Array.isArray(raw)) return raw;
@@ -886,6 +1049,9 @@ function DocumentManagePage() {
           <Button onClick={handlePaste} disabled={!clipboardDoc}>
             粘贴
           </Button>
+          <Button onClick={openBatchMoveModal} disabled={selectedRowKeys.length === 0}>
+            批量移动
+          </Button>
           <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalOpen(true)}>
             上传文档
           </Button>
@@ -933,6 +1099,11 @@ function DocumentManagePage() {
             <Table
               dataSource={documents}
               columns={columns}
+              rowSelection={{
+                selectedRowKeys,
+                onChange: (keys) => setSelectedRowKeys(keys),
+                preserveSelectedRowKeys: false,
+              }}
               rowKey="id"
               pagination={false}
               scroll={{ x: 'max-content' }}
@@ -983,6 +1154,34 @@ function DocumentManagePage() {
       </Card>
 
       {/* 上传弹窗 */}
+      <Modal
+        title={`批量移动（已选 ${selectedRowKeys.length} 项）`}
+        open={batchMoveOpen}
+        onCancel={() => setBatchMoveOpen(false)}
+        onOk={handleBatchMove}
+        okText="移动"
+        cancelText="取消"
+        okButtonProps={{ loading: batchMoving }}
+      >
+        <Spin spinning={folderTreeLoading}>
+          <Space direction="vertical" style={{ width: '100%' }}>
+            <Text type="secondary">选择目标目录（可选择根目录）</Text>
+            <TreeSelect
+              style={{ width: '100%' }}
+              value={batchMoveTargetParentId}
+              onChange={setBatchMoveTargetParentId}
+              loadData={handleLoadFolderTreeData}
+              treeData={[
+                { title: '试卷管理（根目录）', value: ROOT_FOLDER_VALUE, key: '__root__', children: folderTreeData },
+              ]}
+              treeDefaultExpandAll={false}
+              placeholder="请选择目标目录"
+              allowClear={false}
+            />
+          </Space>
+        </Spin>
+      </Modal>
+
       <Modal
         title="上传文档"
         open={uploadModalOpen}
