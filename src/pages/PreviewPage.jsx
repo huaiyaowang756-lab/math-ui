@@ -9,7 +9,7 @@ import {
   FileTextOutlined, FunctionOutlined, SettingOutlined,
 } from '@ant-design/icons';
 import QuestionCard from '../components/QuestionCard';
-import { saveQuestions, getUploadTask } from '../api';
+import { saveQuestions, getUploadTask, fixFormulaLatex } from '../api';
 import { useAllTagOptions } from '../hooks/useTags';
 import KnowledgePointSelect from '../components/KnowledgePointSelect';
 
@@ -166,6 +166,36 @@ function PreviewPage() {
       message.error(err.response?.data?.error || '保存失败');
     } finally {
       setSavingIndex(null);
+    }
+  };
+
+  const handleFixLatex = async (questionIndex, sectionKey, blockIndex, latex) => {
+    const src = (latex || '').trim();
+    if (!src) {
+      message.warning('该公式内容为空，无法修复');
+      return;
+    }
+    try {
+      const res = await fixFormulaLatex(src);
+      const fixed = (res?.latex || '').trim();
+      if (!fixed) {
+        message.error(res?.error || 'AI 修复失败');
+        return;
+      }
+      setResult((prev) => {
+        if (!prev?.questions?.[questionIndex]) return prev;
+        const questionsNext = [...prev.questions];
+        const q = { ...questionsNext[questionIndex] };
+        const arr = [...(q[sectionKey] || [])];
+        if (!arr[blockIndex] || arr[blockIndex].type !== 'latex') return prev;
+        arr[blockIndex] = { ...arr[blockIndex], content: fixed };
+        q[sectionKey] = arr;
+        questionsNext[questionIndex] = q;
+        return { ...prev, questions: questionsNext };
+      });
+      message.success('AI 修复完成');
+    } catch (err) {
+      message.error(err.response?.data?.error || 'AI 修复失败');
     }
   };
 
@@ -346,6 +376,7 @@ function PreviewPage() {
               showAnswer={showAnswer}
               showAnalysis={showAnalysis}
               showDetailed={showDetailed}
+              onFixLatex={(sectionKey, blockIndex, latex) => handleFixLatex(i, sectionKey, blockIndex, latex)}
               previewSave
               saved={!!savedIdByIndex[i]}
               saving={savingIndex === i}

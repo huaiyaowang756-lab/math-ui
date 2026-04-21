@@ -1,10 +1,18 @@
+import { useState } from 'react';
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 
 /**
  * 渲染单个内容块：文本、LaTeX 公式或图片。
  */
-function ContentBlock({ block, assetBaseUrl = '' }) {
+function ContentBlock({
+  block,
+  assetBaseUrl = '',
+  enableAiFix = false,
+  onAiFix,
+}) {
+  const [hoveringLatex, setHoveringLatex] = useState(false);
+  const [fixingLatex, setFixingLatex] = useState(false);
   if (block.type === 'text') {
     const content = block.content ?? '';
     return (
@@ -23,8 +31,49 @@ function ContentBlock({ block, assetBaseUrl = '' }) {
         strict: false,
       });
       return (
-        <span className="content-latex-wrap">
+        <span
+          className="content-latex-wrap"
+          style={{ position: 'relative', display: 'inline-block' }}
+          onMouseEnter={() => setHoveringLatex(true)}
+          onMouseLeave={() => setHoveringLatex(false)}
+        >
           <span className="content-latex" dangerouslySetInnerHTML={{ __html: html }} />
+          {enableAiFix && typeof onAiFix === 'function' && (
+            <button
+              type="button"
+              onClick={async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (fixingLatex) return;
+                setFixingLatex(true);
+                try {
+                  await onAiFix();
+                } finally {
+                  setFixingLatex(false);
+                }
+              }}
+              style={{
+                position: 'absolute',
+                right: -4,
+                top: -18,
+                fontSize: 11,
+                lineHeight: '16px',
+                padding: '0 6px',
+                borderRadius: 10,
+                border: '1px solid #d1d5db',
+                background: '#fff',
+                color: '#4f46e5',
+                cursor: fixingLatex ? 'not-allowed' : 'pointer',
+                opacity: hoveringLatex || fixingLatex ? 1 : 0,
+                pointerEvents: hoveringLatex || fixingLatex ? 'auto' : 'none',
+                transition: 'opacity 0.15s ease',
+              }}
+              title="使用 AI 修复该公式"
+              disabled={fixingLatex}
+            >
+              {fixingLatex ? '修复中...' : 'AI修复'}
+            </button>
+          )}
         </span>
       );
     } catch (e) {

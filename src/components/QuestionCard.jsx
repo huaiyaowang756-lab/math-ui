@@ -9,12 +9,25 @@ const QUESTION_TYPE_MAP = {
   solution: { label: '解答题', color: 'orange' },
 };
 
-function ContentBlocks({ blocks, assetBaseUrl }) {
+function ContentBlocks({
+  blocks,
+  assetBaseUrl,
+  sectionKey = '',
+  onFixLatex,
+}) {
   if (!Array.isArray(blocks) || blocks.length === 0) return null;
   return (
     <span className="content-blocks">
       {blocks.map((block, i) => (
-        <ContentBlock key={i} block={block} assetBaseUrl={assetBaseUrl} />
+        <ContentBlock
+          key={i}
+          block={block}
+          assetBaseUrl={assetBaseUrl}
+          enableAiFix={block?.type === 'latex' && typeof onFixLatex === 'function'}
+          onAiFix={block?.type === 'latex' && typeof onFixLatex === 'function'
+            ? () => onFixLatex(sectionKey, i, block?.content || '')
+            : undefined}
+        />
       ))}
     </span>
   );
@@ -38,6 +51,7 @@ function QuestionCard({
   onSetOnline,
   onAddToBasket,
   inBasket = false,
+  onFixLatex,
 }) {
   const {
     index, questionType, questionBody, answer, analysis, detailedSolution,
@@ -202,27 +216,47 @@ function QuestionCard({
         </div>
       )}
       <div className="question-body">
-        <ContentBlocks blocks={questionBody} assetBaseUrl={assetBaseUrl} />
+        <ContentBlocks
+          blocks={questionBody}
+          assetBaseUrl={assetBaseUrl}
+          sectionKey="questionBody"
+          onFixLatex={onFixLatex}
+        />
       </div>
 
       {showAnswer && answer && answer.length > 0 && (
         <div className="question-section">
           <strong className="section-label">【答案】</strong>
-          <ContentBlocks blocks={answer} assetBaseUrl={assetBaseUrl} />
+          <ContentBlocks
+            blocks={answer}
+            assetBaseUrl={assetBaseUrl}
+            sectionKey="answer"
+            onFixLatex={onFixLatex}
+          />
         </div>
       )}
 
       {showAnalysis && Array.isArray(analysis) && analysis.length > 0 && (
         <div className="question-section">
           <strong className="section-label">【分析】</strong>
-          <ContentBlocks blocks={analysis} assetBaseUrl={assetBaseUrl} />
+          <ContentBlocks
+            blocks={analysis}
+            assetBaseUrl={assetBaseUrl}
+            sectionKey="analysis"
+            onFixLatex={onFixLatex}
+          />
         </div>
       )}
 
       {showDetailed && Array.isArray(detailedSolution) && detailedSolution.length > 0 && (
         <div className="question-section">
           <strong className="section-label">【详解】</strong>
-          <ContentBlocks blocks={detailedSolution} assetBaseUrl={assetBaseUrl} />
+          <ContentBlocks
+            blocks={detailedSolution}
+            assetBaseUrl={assetBaseUrl}
+            sectionKey="detailedSolution"
+            onFixLatex={onFixLatex}
+          />
         </div>
       )}
     </Card>
