@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import katex from 'katex';
 import {
@@ -91,12 +91,14 @@ function DocumentManagePage() {
   const [tasksLoading, setTasksLoading] = useState(false);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [importingFolders, setImportingFolders] = useState(false);
+  const [importFolderTargetId, setImportFolderTargetId] = useState('');
   const [folderPath, setFolderPath] = useState([{ id: '', name: '试卷管理' }]);
   const [clipboardDoc, setClipboardDoc] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
   const [dropFolderId, setDropFolderId] = useState('');
   const [editingFileExt, setEditingFileExt] = useState('');
   const [duplicateInBankByIndex, setDuplicateInBankByIndex] = useState({});
+  const folderImportInputRef = useRef(null);
   const [selectedRowKeys, setSelectedRowKeys] = useState([]);
   const [batchMoveOpen, setBatchMoveOpen] = useState(false);
   const [batchMoveTargetParentId, setBatchMoveTargetParentId] = useState(undefined);
@@ -830,7 +832,7 @@ function DocumentManagePage() {
     return createdCount;
   };
 
-  const handleImportFolderJson = async (file) => {
+  const handleImportFolderJson = async (file, targetParentId = currentFolderId) => {
     if (!file) return false;
     setImportingFolders(true);
     try {
@@ -842,7 +844,7 @@ function DocumentManagePage() {
         return false;
       }
       const totalNodes = countFolderNodes(roots);
-      await createFolderTree(roots, currentFolderId);
+      await createFolderTree(roots, targetParentId || '');
       message.success(`导入成功，已创建 ${totalNodes} 个文件夹`);
       fetchData();
       return false;
@@ -852,6 +854,22 @@ function DocumentManagePage() {
     } finally {
       setImportingFolders(false);
     }
+  };
+
+  const triggerImportFolderTo = (folderId = '') => {
+    if (importingFolders) return;
+    setImportFolderTargetId(folderId || '');
+    if (folderImportInputRef.current) {
+      folderImportInputRef.current.value = '';
+      folderImportInputRef.current.click();
+    }
+  };
+
+  const handleFolderMenuImportChange = async (e) => {
+    const file = e?.target?.files?.[0];
+    if (!file) return;
+    await handleImportFolderJson(file, importFolderTargetId || '');
+    if (folderImportInputRef.current) folderImportInputRef.current.value = '';
   };
 
   const openFolder = (row) => {
@@ -962,6 +980,7 @@ function DocumentManagePage() {
         const parsing = latestTask?.status === 'pending' || latestTask?.status === 'processing';
         if (row.isFolder) {
           const folderMenuItems = [
+            { key: 'importFolderJson', label: '导入文件夹结构', icon: <UploadOutlined />, onClick: () => triggerImportFolderTo(row.id) },
             { key: 'copy', label: '复制', onClick: () => handleCopy(row) },
             { type: 'divider' },
             { key: 'delete', label: '删除', danger: true, onClick: () => handleDeleteConfirm(row) },
@@ -1016,6 +1035,13 @@ function DocumentManagePage() {
 
   return (
     <div>
+      <input
+        ref={folderImportInputRef}
+        type="file"
+        accept=".json,application/json"
+        style={{ display: 'none' }}
+        onChange={handleFolderMenuImportChange}
+      />
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <Title level={3} style={{ margin: 0 }}>试卷管理</Title>
         <Space>
@@ -1036,7 +1062,7 @@ function DocumentManagePage() {
             新建文件夹
           </Button>
           <Upload
-            beforeUpload={handleImportFolderJson}
+            beforeUpload={(file) => handleImportFolderJson(file, currentFolderId)}
             showUploadList={false}
             accept=".json,application/json"
             maxCount={1}

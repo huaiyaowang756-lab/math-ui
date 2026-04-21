@@ -61,6 +61,7 @@ function QuestionCard({
   const {
     index, questionType, questionBody, answer, analysis, detailedSolution,
     sourceDocumentId, sourceDocumentFilename,
+    sourceText, knowledgeText, difficultyText,
     difficulty, categories, regions, scenario, knowledgePoints, knowledgePointDetails, description, features,
     questionTypeIds, questionTypeDetails,
   } = question;
@@ -208,6 +209,9 @@ function QuestionCard({
               来源：{sourceDocumentFilename || '原试卷'}
             </Tag>
           )}
+          {sourceText && <Tag color="geekblue">{`试题来源：${sourceText}`}</Tag>}
+          {difficultyText && <Tag color="magenta">{`解析难度：${difficultyText}`}</Tag>}
+          {knowledgeText && <Tag color="purple">{`解析知识点：${knowledgeText}`}</Tag>}
         </Space>
       }
       extra={extraButtons.length ? <Space size="small">{extraButtons}</Space> : null}
