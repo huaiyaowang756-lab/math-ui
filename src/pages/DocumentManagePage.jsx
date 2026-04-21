@@ -2,11 +2,11 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Typography, Select, Button, Pagination, Empty, Spin, Card, Modal, Form,
-  Input, Tag, message, Table, Space, Popconfirm, Upload, Breadcrumb, List, Switch,
+  Input, Tag, message, Table, Space, Upload, Breadcrumb, List, Switch, Tooltip, Dropdown,
 } from 'antd';
 import {
   ReloadOutlined, UploadOutlined, DeleteOutlined, EditOutlined, FileOutlined,
-  EyeOutlined, DownloadOutlined, ThunderboltOutlined, FolderOutlined, PlusOutlined,
+  EyeOutlined, DownloadOutlined, ThunderboltOutlined, FolderOutlined, PlusOutlined, MoreOutlined,
 } from '@ant-design/icons';
 import {
   uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
@@ -22,6 +22,15 @@ const DOC_TYPES = [
   { value: 'topic', label: '专题' },
   { value: 'other', label: '其他' },
 ];
+
+function splitFilename(name = '') {
+  const idx = name.lastIndexOf('.');
+  if (idx <= 0) return { base: name || '', ext: '' };
+  return {
+    base: name.slice(0, idx),
+    ext: name.slice(idx),
+  };
+}
 
 function DocumentManagePage() {
   const navigate = useNavigate();
@@ -60,6 +69,7 @@ function DocumentManagePage() {
   const [clipboardDoc, setClipboardDoc] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
   const [dropFolderId, setDropFolderId] = useState('');
+  const [editingFileExt, setEditingFileExt] = useState('');
 
   const [uploadForm] = Form.useForm();
   const [editForm] = Form.useForm();
@@ -145,13 +155,17 @@ function DocumentManagePage() {
     setEditingDoc(doc);
     if (doc.isFolder) {
       editForm.setFieldsValue({ filename: doc.filename || '' });
+      setEditingFileExt('');
     } else {
+      const { base, ext } = splitFilename(doc.filename || '');
       editForm.setFieldsValue({
+        filename: base,
         description: doc.description || '',
         docType: doc.docType || 'other',
         tags: doc.tags || [],
         videoUrl: doc.videoUrl || '',
       });
+      setEditingFileExt(ext || '');
     }
     setEditModalOpen(true);
   };
@@ -163,6 +177,7 @@ function DocumentManagePage() {
         await updateDocument(editingDoc.id, { filename: values.filename || '' });
       } else {
         await updateDocument(editingDoc.id, {
+          filename: values.filename || '',
           description: values.description || '',
           docType: values.docType || 'other',
           tags: Array.isArray(values.tags) ? values.tags : [],
@@ -391,6 +406,17 @@ function DocumentManagePage() {
     }
   };
 
+  const handleDeleteConfirm = (row) => {
+    Modal.confirm({
+      title: '确定删除？',
+      content: row.isFolder ? '将删除该文件夹及其全部内容，是否继续？' : '确定删除该文件吗？',
+      okText: '删除',
+      okType: 'danger',
+      cancelText: '取消',
+      onOk: () => handleDelete(row.id),
+    });
+  };
+
   const handleCreateFolder = async (values) => {
     try {
       await createDocumentFolder({
@@ -480,7 +506,20 @@ function DocumentManagePage() {
       title: '描述',
       dataIndex: 'description',
       key: 'description',
-      ellipsis: true,
+      width: 360,
+      ellipsis: { showTitle: false },
+      render: (text) => {
+        const value = text || '-';
+        const maxChars = 10;
+        const shortText = value.length > maxChars ? `${value.slice(0, maxChars)}...` : value;
+        return (
+          <Tooltip title={value} placement="topLeft">
+            <div style={{ whiteSpace: 'nowrap' }}>
+              {shortText}
+            </div>
+          </Tooltip>
+        );
+      },
     },
     {
       title: '类型',
@@ -513,17 +552,28 @@ function DocumentManagePage() {
         const latestCompletedTask = parseTasks.find((t) => t.documentId === row.id && t.status === 'completed');
         const parsing = latestTask?.status === 'pending' || latestTask?.status === 'processing';
         if (row.isFolder) {
+          const folderMenuItems = [
+            { key: 'copy', label: '复制', onClick: () => handleCopy(row) },
+            { type: 'divider' },
+            { key: 'delete', label: '删除', danger: true, onClick: () => handleDeleteConfirm(row) },
+          ];
           return (
             <Space size="small" wrap={false}>
               <Button type="link" size="small" icon={<FolderOutlined />} onClick={() => openFolder(row)}>打开</Button>
-              <Button type="link" size="small" onClick={() => handleCopy(row)}>复制</Button>
               <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(row)}>重命名</Button>
-              <Popconfirm title="确定删除该文件夹及其全部内容？" onConfirm={() => handleDelete(row.id)} okText="删除" cancelText="取消">
-                <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
-              </Popconfirm>
+              <Dropdown menu={{ items: folderMenuItems }} trigger={['click']}>
+                <Button type="link" size="small" icon={<MoreOutlined />} />
+              </Dropdown>
             </Space>
           );
         }
+        const fileMenuItems = [
+          { key: 'download', label: '下载', icon: <DownloadOutlined />, onClick: () => window.open(`/api/documents/${row.id}/download/`, '_blank') },
+          { key: 'edit', label: '重命名/编辑', icon: <EditOutlined />, onClick: () => handleEdit(row) },
+          { key: 'copy', label: '复制', onClick: () => handleCopy(row) },
+          { type: 'divider' },
+          { key: 'delete', label: '删除', icon: <DeleteOutlined />, danger: true, onClick: () => handleDeleteConfirm(row) },
+        ];
         return (
         <Space size="small" wrap={false} style={{ whiteSpace: 'nowrap' }}>
           {isDoc && (
@@ -546,16 +596,9 @@ function DocumentManagePage() {
           >
             查看题目
           </Button>
-          <Button type="link" size="small" icon={<DownloadOutlined />} href={`/api/documents/${row.id}/download/`}>
-            下载
-          </Button>
-          <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(row)}>
-            编辑
-          </Button>
-          <Button type="link" size="small" onClick={() => handleCopy(row)}>复制</Button>
-          <Popconfirm title="确定删除？" onConfirm={() => handleDelete(row.id)} okText="删除" cancelText="取消">
-            <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
-          </Popconfirm>
+          <Dropdown menu={{ items: fileMenuItems }} trigger={['click']}>
+            <Button type="link" size="small" icon={<MoreOutlined />} />
+          </Dropdown>
         </Space>
         );
       },
@@ -786,7 +829,7 @@ function DocumentManagePage() {
 
       {/* 编辑弹窗 */}
       <Modal
-        title={editingDoc?.isFolder ? '重命名文件夹' : '编辑文档'}
+        title={editingDoc?.isFolder ? '重命名文件夹' : '重命名/编辑试卷'}
         open={editModalOpen}
         onCancel={() => { setEditModalOpen(false); setEditingDoc(null); }}
         footer={null}
@@ -799,6 +842,12 @@ function DocumentManagePage() {
             </Form.Item>
           ) : (
             <>
+              <Form.Item name="filename" label="试卷名称" rules={[{ required: true, message: '请输入试卷名称' }]}>
+                <Input />
+              </Form.Item>
+              <Form.Item label="文件后缀">
+                <Input value={editingFileExt || '(无后缀)'} disabled />
+              </Form.Item>
               <Form.Item name="description" label="描述">
                 <Input.TextArea rows={2} placeholder="文档描述" />
               </Form.Item>
