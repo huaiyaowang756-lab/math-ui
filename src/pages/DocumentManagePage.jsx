@@ -1,11 +1,17 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Typography, Select, Button, Pagination, Empty, Spin, Card, Modal, Form,
-  Input, Tag, message, Table, Space, Popconfirm, Upload, Collapse,
+  Input, Tag, message, Table, Space, Popconfirm, Upload, Breadcrumb,
 } from 'antd';
-import { ReloadOutlined, UploadOutlined, DeleteOutlined, EditOutlined, FileOutlined, EyeOutlined, DownloadOutlined, ThunderboltOutlined, SettingOutlined } from '@ant-design/icons';
-import { uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument } from '../api';
+import {
+  ReloadOutlined, UploadOutlined, DeleteOutlined, EditOutlined, FileOutlined,
+  EyeOutlined, DownloadOutlined, ThunderboltOutlined, FolderOutlined, PlusOutlined,
+} from '@ant-design/icons';
+import {
+  uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
+  copyDocument,
+} from '../api';
 import QuestionFieldsForm from '../components/QuestionFieldsForm';
 
 const { Title, Text } = Typography;
@@ -33,15 +39,22 @@ function DocumentManagePage() {
   const [parsingId, setParsingId] = useState(null);
   const [parseModalOpen, setParseModalOpen] = useState(false);
   const [parseTargetDoc, setParseTargetDoc] = useState(null);
+  const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [folderPath, setFolderPath] = useState([{ id: '', name: '试卷管理' }]);
+  const [clipboardDoc, setClipboardDoc] = useState(null);
+  const [draggingId, setDraggingId] = useState(null);
+  const [dropFolderId, setDropFolderId] = useState('');
 
   const [uploadForm] = Form.useForm();
   const [editForm] = Form.useForm();
   const [parseForm] = Form.useForm();
+  const [folderForm] = Form.useForm();
+  const currentFolderId = folderPath[folderPath.length - 1]?.id || '';
 
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const params = { page, page_size: pageSize };
+      const params = { page, page_size: pageSize, parent_id: currentFolderId };
       if (docType) params.doc_type = docType;
       const res = await listDocuments(params);
       setDocuments(res.documents || []);
@@ -51,7 +64,7 @@ function DocumentManagePage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, docType]);
+  }, [page, pageSize, docType, currentFolderId]);
 
   useEffect(() => {
     fetchData();
@@ -76,6 +89,7 @@ function DocumentManagePage() {
         docType: values.doc_type || 'other',
         tags: values.tags ? (Array.isArray(values.tags) ? values.tags : []) : [],
         videoUrl: values.video_url || '',
+        parentId: currentFolderId,
       });
       message.success('上传成功');
       setUploadModalOpen(false);
@@ -90,24 +104,32 @@ function DocumentManagePage() {
 
   const handleEdit = (doc) => {
     setEditingDoc(doc);
-    editForm.setFieldsValue({
-      description: doc.description || '',
-      docType: doc.docType || 'other',
-      tags: doc.tags || [],
-      videoUrl: doc.videoUrl || '',
-    });
+    if (doc.isFolder) {
+      editForm.setFieldsValue({ filename: doc.filename || '' });
+    } else {
+      editForm.setFieldsValue({
+        description: doc.description || '',
+        docType: doc.docType || 'other',
+        tags: doc.tags || [],
+        videoUrl: doc.videoUrl || '',
+      });
+    }
     setEditModalOpen(true);
   };
 
   const handleEditSubmit = async (values) => {
     if (!editingDoc) return;
     try {
-      await updateDocument(editingDoc.id, {
-        description: values.description || '',
-        docType: values.docType || 'other',
-        tags: Array.isArray(values.tags) ? values.tags : [],
-        videoUrl: values.videoUrl || '',
-      });
+      if (editingDoc.isFolder) {
+        await updateDocument(editingDoc.id, { filename: values.filename || '' });
+      } else {
+        await updateDocument(editingDoc.id, {
+          description: values.description || '',
+          docType: values.docType || 'other',
+          tags: Array.isArray(values.tags) ? values.tags : [],
+          videoUrl: values.videoUrl || '',
+        });
+      }
       message.success('保存成功');
       setEditModalOpen(false);
       setEditingDoc(null);
@@ -167,16 +189,89 @@ function DocumentManagePage() {
     }
   };
 
+  const handleCreateFolder = async (values) => {
+    try {
+      await createDocumentFolder({
+        name: values.name,
+        parentId: currentFolderId,
+      });
+      message.success('文件夹已创建');
+      setCreateFolderOpen(false);
+      folderForm.resetFields();
+      fetchData();
+    } catch (err) {
+      message.error(err.response?.data?.error || '创建文件夹失败');
+    }
+  };
+
+  const handleMoveToFolder = async (docId, targetFolderId) => {
+    if (!docId) return;
+    try {
+      await updateDocument(docId, { parentId: targetFolderId || '' });
+      message.success('移动成功');
+      fetchData();
+    } catch (err) {
+      message.error(err.response?.data?.error || '移动失败');
+    }
+  };
+
+  const handleCopy = (doc) => {
+    setClipboardDoc({ id: doc.id, name: doc.filename || '未命名', isFolder: !!doc.isFolder });
+    message.success(`已复制：${doc.filename || '未命名'}`);
+  };
+
+  const handlePaste = async () => {
+    if (!clipboardDoc?.id) {
+      message.warning('请先复制文件或文件夹');
+      return;
+    }
+    try {
+      await copyDocument(clipboardDoc.id, { targetParentId: currentFolderId });
+      message.success('已粘贴');
+      fetchData();
+    } catch (err) {
+      message.error(err.response?.data?.error || '粘贴失败');
+    }
+  };
+
+  const openFolder = (row) => {
+    if (!row.isFolder) return;
+    setFolderPath((prev) => [...prev, { id: row.id, name: row.filename || '未命名文件夹' }]);
+    setPage(1);
+  };
+
+  const breadcrumbItems = useMemo(() => folderPath.map((it, idx) => ({
+    title: idx === folderPath.length - 1 ? it.name : (
+      <Button
+        type="link"
+        size="small"
+        style={{ paddingInline: 0 }}
+        onClick={() => {
+          setFolderPath(folderPath.slice(0, idx + 1));
+          setPage(1);
+        }}
+      >
+        {it.name}
+      </Button>
+    ),
+  })), [folderPath]);
+
   const columns = [
     {
       title: '文件名',
       dataIndex: 'filename',
       key: 'filename',
       render: (name, row) => (
-        <span>
-          <FileOutlined style={{ marginRight: 4 }} />
-          {name || '(未命名)'}
-        </span>
+        <Space size={6}>
+          {row.isFolder ? <FolderOutlined style={{ color: '#2563eb' }} /> : <FileOutlined />}
+          {row.isFolder ? (
+            <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => openFolder(row)}>
+              {name || '(未命名文件夹)'}
+            </Button>
+          ) : (
+            <span>{name || '(未命名)'}</span>
+          )}
+        </Space>
       ),
     },
     {
@@ -190,7 +285,7 @@ function DocumentManagePage() {
       dataIndex: 'docType',
       key: 'docType',
       width: 80,
-      render: (v) => DOC_TYPES.find((t) => t.value === v)?.label || v,
+      render: (v, row) => (row.isFolder ? '文件夹' : (DOC_TYPES.find((t) => t.value === v)?.label || v)),
     },
     {
       title: '标签',
@@ -212,6 +307,18 @@ function DocumentManagePage() {
       render: (_, row) => {
         const name = (row.filename || row.url || '').toLowerCase();
         const isDoc = name.endsWith('.doc') || name.endsWith('.docx');
+        if (row.isFolder) {
+          return (
+            <Space size="small" wrap={false}>
+              <Button type="link" size="small" icon={<FolderOutlined />} onClick={() => openFolder(row)}>打开</Button>
+              <Button type="link" size="small" onClick={() => handleCopy(row)}>复制</Button>
+              <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(row)}>重命名</Button>
+              <Popconfirm title="确定删除该文件夹及其全部内容？" onConfirm={() => handleDelete(row.id)} okText="删除" cancelText="取消">
+                <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
+              </Popconfirm>
+            </Space>
+          );
+        }
         return (
         <Space size="small" wrap={false} style={{ whiteSpace: 'nowrap' }}>
           {isDoc && (
@@ -234,6 +341,7 @@ function DocumentManagePage() {
           <Button type="link" size="small" icon={<EditOutlined />} onClick={() => handleEdit(row)}>
             编辑
           </Button>
+          <Button type="link" size="small" onClick={() => handleCopy(row)}>复制</Button>
           <Popconfirm title="确定删除？" onConfirm={() => handleDelete(row.id)} okText="删除" cancelText="取消">
             <Button type="link" size="small" danger icon={<DeleteOutlined />}>删除</Button>
           </Popconfirm>
@@ -255,16 +363,29 @@ function DocumentManagePage() {
             style={{ width: 120 }}
           />
           <Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>
+          <Button icon={<PlusOutlined />} onClick={() => setCreateFolderOpen(true)}>
+            新建文件夹
+          </Button>
+          <Button onClick={handlePaste} disabled={!clipboardDoc}>
+            粘贴
+          </Button>
           <Button type="primary" icon={<UploadOutlined />} onClick={() => setUploadModalOpen(true)}>
             上传文档
           </Button>
         </Space>
       </div>
+      <Card size="small" style={{ marginBottom: 12 }}>
+        <Space size={12}>
+          <Text type="secondary">当前位置</Text>
+          <Breadcrumb items={breadcrumbItems} />
+          {clipboardDoc && <Text type="secondary">{`剪贴板：${clipboardDoc.name}`}</Text>}
+        </Space>
+      </Card>
 
       <Card size="small">
         <Spin spinning={loading}>
           {documents.length === 0 && !loading ? (
-            <Empty description="暂无文档，点击「上传文档」添加" />
+            <Empty description="当前目录为空，可创建文件夹或上传文档" />
           ) : (
             <Table
               dataSource={documents}
@@ -272,6 +393,35 @@ function DocumentManagePage() {
               rowKey="id"
               pagination={false}
               scroll={{ x: 'max-content' }}
+              rowClassName={(record) => (record.isFolder && dropFolderId === record.id ? 'doc-drop-target' : '')}
+              onRow={(record) => ({
+                draggable: true,
+                onDragStart: (e) => {
+                  e.dataTransfer.effectAllowed = 'move';
+                  setDraggingId(record.id);
+                },
+                onDragEnd: () => {
+                  setDraggingId(null);
+                  setDropFolderId('');
+                },
+                onDragOver: (e) => {
+                  if (!draggingId || draggingId === record.id || !record.isFolder) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDropFolderId(record.id);
+                },
+                onDrop: (e) => {
+                  if (!record.isFolder) return;
+                  e.preventDefault();
+                  e.stopPropagation();
+                  const sourceId = draggingId;
+                  setDraggingId(null);
+                  setDropFolderId('');
+                  if (sourceId && sourceId !== record.id) {
+                    handleMoveToFolder(sourceId, record.id);
+                  }
+                },
+              })}
             />
           )}
         </Spin>
@@ -326,6 +476,26 @@ function DocumentManagePage() {
         </Form>
       </Modal>
 
+      <Modal
+        title="新建文件夹"
+        open={createFolderOpen}
+        onCancel={() => { setCreateFolderOpen(false); folderForm.resetFields(); }}
+        footer={null}
+        width={420}
+      >
+        <Form form={folderForm} layout="vertical" onFinish={handleCreateFolder}>
+          <Form.Item name="name" label="文件夹名称" rules={[{ required: true, message: '请输入文件夹名称' }]}>
+            <Input placeholder="例如：高一上学期期中卷" />
+          </Form.Item>
+          <Form.Item>
+            <Space>
+              <Button onClick={() => setCreateFolderOpen(false)}>取消</Button>
+              <Button type="primary" htmlType="submit">创建</Button>
+            </Space>
+          </Form.Item>
+        </Form>
+      </Modal>
+
       {/* 预览弹窗 */}
       <Modal
         title={previewDoc ? `预览：${previewDoc.filename || '(未命名)'}` : '预览'}
@@ -347,25 +517,33 @@ function DocumentManagePage() {
 
       {/* 编辑弹窗 */}
       <Modal
-        title="编辑文档"
+        title={editingDoc?.isFolder ? '重命名文件夹' : '编辑文档'}
         open={editModalOpen}
         onCancel={() => { setEditModalOpen(false); setEditingDoc(null); }}
         footer={null}
         width={480}
       >
         <Form form={editForm} layout="vertical" onFinish={handleEditSubmit}>
-          <Form.Item name="description" label="描述">
-            <Input.TextArea rows={2} placeholder="文档描述" />
-          </Form.Item>
-          <Form.Item name="docType" label="类型">
-            <Select options={DOC_TYPES} />
-          </Form.Item>
-          <Form.Item name="tags" label="标签">
-            <Select mode="tags" placeholder="输入后回车添加" tokenSeparators={[',']} />
-          </Form.Item>
-          <Form.Item name="videoUrl" label="讲解视频地址">
-            <Input placeholder="https://..." />
-          </Form.Item>
+          {editingDoc?.isFolder ? (
+            <Form.Item name="filename" label="文件夹名称" rules={[{ required: true, message: '请输入文件夹名称' }]}>
+              <Input />
+            </Form.Item>
+          ) : (
+            <>
+              <Form.Item name="description" label="描述">
+                <Input.TextArea rows={2} placeholder="文档描述" />
+              </Form.Item>
+              <Form.Item name="docType" label="类型">
+                <Select options={DOC_TYPES} />
+              </Form.Item>
+              <Form.Item name="tags" label="标签">
+                <Select mode="tags" placeholder="输入后回车添加" tokenSeparators={[',']} />
+              </Form.Item>
+              <Form.Item name="videoUrl" label="讲解视频地址">
+                <Input placeholder="https://..." />
+              </Form.Item>
+            </>
+          )}
           <Form.Item>
             <Space>
               <Button onClick={() => setEditModalOpen(false)}>取消</Button>
@@ -403,6 +581,11 @@ function DocumentManagePage() {
           </Form.Item>
         </Form>
       </Modal>
+      <style>{`
+        .doc-drop-target td {
+          background: #eef2ff !important;
+        }
+      `}</style>
     </div>
   );
 }

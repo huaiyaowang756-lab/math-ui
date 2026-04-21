@@ -163,13 +163,16 @@ export async function exportQuestions(ids, mode = 'teacher') {
 
 // ---------- 试卷/文档管理 ----------
 /** 上传文档到 TOS 并创建记录（Word/PDF/PPT） */
-export async function uploadDocument(file, { description = '', docType = 'other', tags = [], videoUrl = '' } = {}) {
+export async function uploadDocument(file, {
+  description = '', docType = 'other', tags = [], videoUrl = '', parentId = '',
+} = {}) {
   const form = new FormData();
   form.append('file', file);
   form.append('description', description);
   form.append('doc_type', docType);
   form.append('tags', JSON.stringify(tags));
   form.append('video_url', videoUrl);
+  form.append('parent_id', parentId || '');
   const res = await api.post('/documents/upload/', form, {
     headers: { 'Content-Type': 'multipart/form-data' },
     timeout: 120000,
@@ -183,6 +186,12 @@ export async function listDocuments(params = {}) {
   return res.data;
 }
 
+/** 创建文件夹 */
+export async function createDocumentFolder(data) {
+  const res = await api.post('/documents/folders/create/', data);
+  return res.data;
+}
+
 /** 获取单个文档 */
 export async function getDocument(id) {
   const res = await api.get(`/documents/${id}/`);
@@ -192,6 +201,12 @@ export async function getDocument(id) {
 /** 更新文档 */
 export async function updateDocument(id, data) {
   const res = await api.put(`/documents/${id}/update/`, data);
+  return res.data;
+}
+
+/** 复制文件/文件夹到目标目录 */
+export async function copyDocument(id, data = {}) {
+  const res = await api.post(`/documents/${id}/copy/`, data);
   return res.data;
 }
 
