@@ -11,6 +11,7 @@ import {
 import {
   uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
   copyDocument, listUploadTasks, getUploadTask, fixFormulaLatex, saveQuestions, updateUploadTask,
+  listQuestions, finalizeDocumentQuestions, updateQuestion,
 } from '../api';
 import QuestionFieldsForm from '../components/QuestionFieldsForm';
 import QuestionCard from '../components/QuestionCard';
@@ -70,6 +71,7 @@ function DocumentManagePage() {
   const [draggingId, setDraggingId] = useState(null);
   const [dropFolderId, setDropFolderId] = useState('');
   const [editingFileExt, setEditingFileExt] = useState('');
+  const isPreviewFromQuestionBank = !!(previewDoc?.questionIds && previewDoc.questionIds.length > 0);
 
   const [uploadForm] = Form.useForm();
   const [editForm] = Form.useForm();
@@ -194,6 +196,34 @@ function DocumentManagePage() {
   };
 
   const handlePreview = (doc) => {
+    if (doc.questionIds && doc.questionIds.length > 0) {
+      setPreviewLoading(true);
+      listQuestions({ ids: doc.questionIds.join(','), page_size: Math.max(100, doc.questionIds.length) })
+        .then((res) => {
+          const qs = res.questions || [];
+          if (!qs.length) {
+            message.warning('该试卷关联题目为空');
+            return;
+          }
+          setPreviewDoc(doc);
+          setPreviewTaskId('');
+          setPreviewResult({
+            session_id: '',
+            source_filename: doc.filename || '',
+            asset_base_url: '',
+            questions: qs,
+          });
+          setPreviewDirtyByIndex({});
+          setPreviewResultSavedByIndex({});
+          setPreviewSavedIdByIndex({});
+          setPreviewSavingResultIndex(null);
+          setPreviewSavingToBankIndex(null);
+          setPreviewModalOpen(true);
+        })
+        .catch(() => message.error('加载题库题目失败'))
+        .finally(() => setPreviewLoading(false));
+      return;
+    }
     const latestCompleted = parseTasks.find((t) => t.documentId === doc.id && t.status === 'completed');
     if (!latestCompleted) {
       message.warning('该试卷暂无已完成的解析任务');
@@ -278,6 +308,30 @@ function DocumentManagePage() {
     }
   };
 
+  const handleConfirmWriteBackToBank = async (index) => {
+    const q = previewResult?.questions?.[index];
+    if (!q?.id) {
+      message.warning('缺少题目ID，无法写回题库');
+      return;
+    }
+    setPreviewSavingResultIndex(index);
+    try {
+      await updateQuestion(q.id, {
+        questionBody: q.questionBody || [],
+        answer: q.answer || [],
+        analysis: q.analysis || [],
+        detailedSolution: q.detailedSolution || [],
+      });
+      setPreviewResultSavedByIndex((prev) => ({ ...prev, [index]: true }));
+      setPreviewDirtyByIndex((prev) => ({ ...prev, [index]: false }));
+      message.success('已写回题库');
+    } catch (err) {
+      message.error(err.response?.data?.error || '写回题库失败');
+    } finally {
+      setPreviewSavingResultIndex(null);
+    }
+  };
+
   const saveQuestionToBank = async (index) => {
     const q = previewResult?.questions?.[index];
     if (!q || !previewResult) return;
@@ -294,21 +348,21 @@ function DocumentManagePage() {
       const res = await saveQuestions(payload);
       if (res.success && res.ids && res.ids[0]) {
         setPreviewSavedIdByIndex((prev) => ({ ...prev, [index]: res.ids[0] }));
-        return true;
+        return res.ids[0];
       } else {
-        return false;
+        return null;
       }
     } catch (err) {
       message.error(err.response?.data?.error || '保存失败');
-      return false;
+      return null;
     } finally {
       setPreviewSavingToBankIndex(null);
     }
   };
 
   const handleAddToQuestionBank = async (index) => {
-    const ok = await saveQuestionToBank(index);
-    if (ok) message.success('已添加到题库');
+    const id = await saveQuestionToBank(index);
+    if (id) message.success('已添加到题库');
     else message.error('添加失败');
   };
 
@@ -328,14 +382,39 @@ function DocumentManagePage() {
     }
     setBatchAddingToBank(true);
     let successCount = 0;
+    const newlyAddedIds = [];
     for (let i = 0; i < candidates.length; i += 1) {
       // eslint-disable-next-line no-await-in-loop
-      const ok = await saveQuestionToBank(candidates[i]);
-      if (ok) successCount += 1;
+      const id = await saveQuestionToBank(candidates[i]);
+      if (id) {
+        successCount += 1;
+        newlyAddedIds.push(id);
+      }
     }
     setBatchAddingToBank(false);
     if (successCount > 0) message.success(`已添加 ${successCount} 道题到题库`);
     if (successCount < candidates.length) message.warning(`有 ${candidates.length - successCount} 道题添加失败`);
+
+    if (mode === 'all' && successCount === candidates.length && previewDoc?.id) {
+      const mergedIds = Array.from(new Set([
+        ...(previewDoc.questionIds || []),
+        ...Object.values(previewSavedIdByIndex).filter(Boolean),
+        ...newlyAddedIds,
+      ]));
+      if (mergedIds.length >= totalCount) {
+        try {
+          await finalizeDocumentQuestions(previewDoc.id, {
+            questionIds: mergedIds,
+            taskId: previewTaskId || undefined,
+          });
+          message.success('已完成入库并清理解析快照');
+          fetchData();
+          fetchParseTasks();
+        } catch (err) {
+          message.error(err.response?.data?.error || '回填题目列表失败');
+        }
+      }
+    }
   };
 
   const handleFixLatex = async (questionIndex, sectionKey, blockIndex, latex) => {
@@ -351,6 +430,7 @@ function DocumentManagePage() {
         message.error(res?.error || 'AI 修复失败');
         return;
       }
+      let updatedQuestion = null;
       setPreviewResult((prev) => {
         if (!prev?.questions?.[questionIndex]) return prev;
         const questionsNext = [...prev.questions];
@@ -360,11 +440,18 @@ function DocumentManagePage() {
         arr[blockIndex] = { ...arr[blockIndex], content: fixed };
         q[sectionKey] = arr;
         questionsNext[questionIndex] = q;
+        updatedQuestion = q;
         return { ...prev, questions: questionsNext };
       });
-      setPreviewDirtyByIndex((prev) => ({ ...prev, [questionIndex]: true }));
-      setPreviewResultSavedByIndex((prev) => ({ ...prev, [questionIndex]: false }));
-      message.success('AI 修复完成');
+      if (isPreviewFromQuestionBank && updatedQuestion?.id) {
+        setPreviewDirtyByIndex((prev) => ({ ...prev, [questionIndex]: true }));
+        setPreviewResultSavedByIndex((prev) => ({ ...prev, [questionIndex]: false }));
+        message.success('AI 修复完成，请确认写回题库');
+      } else {
+        setPreviewDirtyByIndex((prev) => ({ ...prev, [questionIndex]: true }));
+        setPreviewResultSavedByIndex((prev) => ({ ...prev, [questionIndex]: false }));
+        message.success('AI 修复完成');
+      }
     } catch (err) {
       message.error(err.response?.data?.error || 'AI 修复失败');
     }
@@ -550,6 +637,7 @@ function DocumentManagePage() {
         const isDoc = name.endsWith('.doc') || name.endsWith('.docx');
         const latestTask = parseTasks.find((t) => t.documentId === row.id);
         const latestCompletedTask = parseTasks.find((t) => t.documentId === row.id && t.status === 'completed');
+        const canViewQuestions = (row.questionIds && row.questionIds.length > 0) || !!latestCompletedTask;
         const parsing = latestTask?.status === 'pending' || latestTask?.status === 'processing';
         if (row.isFolder) {
           const folderMenuItems = [
@@ -591,7 +679,7 @@ function DocumentManagePage() {
             type="link"
             size="small"
             icon={<EyeOutlined />}
-            disabled={!latestCompletedTask}
+            disabled={!canViewQuestions}
             onClick={() => handlePreview(row)}
           >
             查看题目
@@ -796,12 +884,16 @@ function DocumentManagePage() {
                 <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
                 <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
                 <Tag color="blue">{`共 ${previewResult.questions.length} 题`}</Tag>
-                <Button loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('repaired')}>
-                  批量添加已修复
-                </Button>
-                <Button type="primary" loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('all')}>
-                  批量添加全部
-                </Button>
+                {!isPreviewFromQuestionBank && (
+                  <>
+                    <Button loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('repaired')}>
+                      批量添加已修复
+                    </Button>
+                    <Button type="primary" loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('all')}>
+                      批量添加全部
+                    </Button>
+                  </>
+                )}
               </Space>
               {previewResult.questions.map((q, i) => (
                 <QuestionCard
@@ -813,13 +905,13 @@ function DocumentManagePage() {
                   showDetailed={showDetailed}
                   onFixLatex={(sectionKey, blockIndex, latex) => handleFixLatex(i, sectionKey, blockIndex, latex)}
                   previewSave={!!previewDirtyByIndex[i]}
-                  previewSaveText="保存结果"
-                  onSave={() => handleSaveResult(i)}
+                  previewSaveText={isPreviewFromQuestionBank ? '确认写回题库' : '保存结果'}
+                  onSave={() => (isPreviewFromQuestionBank ? handleConfirmWriteBackToBank(i) : handleSaveResult(i))}
                   saving={previewSavingResultIndex === i}
                   saved={!!previewResultSavedByIndex[i]}
-                  onAddToQuestionBank={() => handleAddToQuestionBank(i)}
-                  addingToQuestionBank={previewSavingToBankIndex === i}
-                  addedToQuestionBank={!!previewSavedIdByIndex[i]}
+                  onAddToQuestionBank={isPreviewFromQuestionBank ? null : () => handleAddToQuestionBank(i)}
+                  addingToQuestionBank={isPreviewFromQuestionBank ? false : previewSavingToBankIndex === i}
+                  addedToQuestionBank={isPreviewFromQuestionBank ? true : !!previewSavedIdByIndex[i]}
                 />
               ))}
             </Space>

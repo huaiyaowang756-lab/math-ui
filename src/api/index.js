@@ -228,6 +228,12 @@ export async function parseDocument(id, useLatex = true, presets = {}) {
   return res.data;
 }
 
+/** 试卷题目全部入库后，回填题目 ID 并清理解析快照 */
+export async function finalizeDocumentQuestions(id, data) {
+  const res = await api.post(`/documents/${id}/finalize-questions/`, data);
+  return res.data;
+}
+
 // ---------- 标签管理（难度、分类、地区、场景） ----------
 /** 获取标签列表 */
 export async function listTags(tagType) {
