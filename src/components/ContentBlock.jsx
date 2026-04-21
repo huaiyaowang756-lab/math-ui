@@ -30,6 +30,7 @@ function ContentBlock({
         errorColor: '#cc0000',
         strict: false,
       });
+      const hasLatexError = typeof html === 'string' && html.includes('katex-error');
       return (
         <span
           className="content-latex-wrap"
@@ -38,7 +39,7 @@ function ContentBlock({
           onMouseLeave={() => setHoveringLatex(false)}
         >
           <span className="content-latex" dangerouslySetInnerHTML={{ __html: html }} />
-          {enableAiFix && typeof onAiFix === 'function' && (
+          {enableAiFix && hasLatexError && typeof onAiFix === 'function' && (
             <button
               type="button"
               onClick={async (e) => {
@@ -79,8 +80,51 @@ function ContentBlock({
     } catch (e) {
       console.warn('[KaTeX] 渲染失败:', block.content?.slice(0, 80), e);
       return (
-        <span className="content-latex content-latex-error" title={e?.message || ''}>
-          {block.content}
+        <span
+          className="content-latex-wrap"
+          style={{ position: 'relative', display: 'inline-block' }}
+          onMouseEnter={() => setHoveringLatex(true)}
+          onMouseLeave={() => setHoveringLatex(false)}
+        >
+          <span className="content-latex content-latex-error" title={e?.message || ''}>
+            {block.content}
+          </span>
+          {enableAiFix && typeof onAiFix === 'function' && (
+            <button
+              type="button"
+              onClick={async (evt) => {
+                evt.preventDefault();
+                evt.stopPropagation();
+                if (fixingLatex) return;
+                setFixingLatex(true);
+                try {
+                  await onAiFix();
+                } finally {
+                  setFixingLatex(false);
+                }
+              }}
+              style={{
+                position: 'absolute',
+                right: -4,
+                top: -18,
+                fontSize: 11,
+                lineHeight: '16px',
+                padding: '0 6px',
+                borderRadius: 10,
+                border: '1px solid #d1d5db',
+                background: '#fff',
+                color: '#4f46e5',
+                cursor: fixingLatex ? 'not-allowed' : 'pointer',
+                opacity: hoveringLatex || fixingLatex ? 1 : 0,
+                pointerEvents: hoveringLatex || fixingLatex ? 'auto' : 'none',
+                transition: 'opacity 0.15s ease',
+              }}
+              title="使用 AI 修复该公式"
+              disabled={fixingLatex}
+            >
+              {fixingLatex ? '修复中...' : 'AI修复'}
+            </button>
+          )}
         </span>
       );
     }
