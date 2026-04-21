@@ -25,7 +25,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import QuestionCard from '../components/QuestionCard';
 import { QuestionCardEdit } from '../components/QuestionEditDrawer';
-import { listQuestions, deleteQuestion, deleteBatch, updateQuestion, exportQuestions, getQuestionTypeNodesFlat } from '../api';
+import { listQuestions, deleteQuestion, updateQuestion, exportQuestions, getQuestionTypeNodesFlat } from '../api';
 import { useAllTagOptions } from '../hooks/useTags';
 
 const { Title, Text } = Typography;
@@ -144,6 +144,7 @@ function QuestionListPage() {
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showDetailed, setShowDetailed] = useState(false);
   const [editQuestionId, setEditQuestionId] = useState(null);
+  const [selectedQuestionIds, setSelectedQuestionIds] = useState(new Set());
 
   // ── 试题篮 ──
   const [basket, setBasket] = useState([]); // [{id, question}, ...]
@@ -186,29 +187,6 @@ function QuestionListPage() {
     } catch {
       message.error('删除失败');
     }
-  };
-
-  const handleDeleteAll = () => {
-    Modal.confirm({
-      title: '确认清空',
-      content: `确定要删除当前筛选条件下的所有题目吗？共 ${total} 道。`,
-      okText: '全部删除',
-      okType: 'danger',
-      cancelText: '取消',
-      onOk: async () => {
-        try {
-          const ids = questions.map((q) => q.id);
-          if (ids.length > 0) {
-            await deleteBatch(ids);
-            message.success('删除成功');
-            setBasket([]);
-            fetchData();
-          }
-        } catch {
-          message.error('删除失败');
-        }
-      },
-    });
   };
 
   const handleSetOnline = async (q) => {
@@ -309,6 +287,45 @@ function QuestionListPage() {
     }
   };
 
+  const toggleQuestionSelect = (id) => {
+    setSelectedQuestionIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selectAllCurrentPage = () => {
+    setSelectedQuestionIds(new Set(questions.map((q) => q.id)));
+  };
+
+  const clearQuestionSelection = () => {
+    setSelectedQuestionIds(new Set());
+  };
+
+  const handleBatchSetOnline = async () => {
+    const targets = questions.filter((q) => selectedQuestionIds.has(q.id) && q.status === 'pending_verification');
+    if (targets.length === 0) {
+      message.warning('请选择待校验题目');
+      return;
+    }
+    let success = 0;
+    for (let i = 0; i < targets.length; i += 1) {
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        await updateQuestion(targets[i].id, { status: 'online' });
+        success += 1;
+      } catch {
+        // ignore single failure and continue
+      }
+    }
+    if (success > 0) message.success(`批量上线成功 ${success} 道题`);
+    if (success < targets.length) message.warning(`有 ${targets.length - success} 道题上线失败`);
+    clearQuestionSelection();
+    fetchData();
+  };
+
   return (
     <div>
       {/* 顶部栏 */}
@@ -317,9 +334,11 @@ function QuestionListPage() {
         <Space>
           <Tag color="blue">共 {total} 道题</Tag>
           <Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>
-          {total > 0 && (
-            <Button danger icon={<DeleteOutlined />} onClick={handleDeleteAll}>清空</Button>
-          )}
+          <Button onClick={selectAllCurrentPage} disabled={questions.length === 0}>全选本页</Button>
+          <Button onClick={clearQuestionSelection} disabled={selectedQuestionIds.size === 0}>取消选择</Button>
+          <Button type="primary" icon={<CheckCircleOutlined />} onClick={handleBatchSetOnline} disabled={selectedQuestionIds.size === 0}>
+            批量上线
+          </Button>
         </Space>
       </div>
 
@@ -412,21 +431,30 @@ function QuestionListPage() {
                     onCancel={handleEditClose}
                   />
                 ) : (
-                  <QuestionCard
-                    question={q}
-                    assetBaseUrl={q.assetBaseUrl || ''}
-                    showAnswer={showAnswer}
-                    showAnalysis={showAnalysis}
-                    showDetailed={showDetailed}
-                    status={q.status}
-                    deletable
-                    onDelete={() => handleDelete(q.id)}
-                    editable
-                    onEdit={() => handleEditSaved(q)}
-                    onSetOnline={q.status === 'pending_verification' ? () => handleSetOnline(q) : null}
-                    onAddToBasket={handleAddToBasket}
-                    inBasket={basketIds.has(q.id)}
-                  />
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+                    <Checkbox
+                      checked={selectedQuestionIds.has(q.id)}
+                      onChange={() => toggleQuestionSelect(q.id)}
+                      style={{ marginTop: 12 }}
+                    />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <QuestionCard
+                        question={q}
+                        assetBaseUrl={q.assetBaseUrl || ''}
+                        showAnswer={showAnswer}
+                        showAnalysis={showAnalysis}
+                        showDetailed={showDetailed}
+                        status={q.status}
+                        deletable
+                        onDelete={() => handleDelete(q.id)}
+                        editable
+                        onEdit={() => handleEditSaved(q)}
+                        onSetOnline={q.status === 'pending_verification' ? () => handleSetOnline(q) : null}
+                        onAddToBasket={handleAddToBasket}
+                        inBasket={basketIds.has(q.id)}
+                      />
+                    </div>
+                  </div>
                 )}
               </div>
             ))}

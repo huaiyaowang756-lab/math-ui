@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
+import katex from 'katex';
 import {
   Typography, Select, Button, Pagination, Empty, Spin, Card, Modal, Form,
   Input, Tag, message, Table, Space, Upload, Breadcrumb, List, Switch, Tooltip, Dropdown,
@@ -24,6 +25,27 @@ const DOC_TYPES = [
   { value: 'other', label: '其他' },
 ];
 
+const QUESTION_STATUS_OPTIONS = [
+  { value: '', label: '全部状态' },
+  { value: 'unparsed', label: '未解析' },
+  { value: 'unimported', label: '题目未入库' },
+  { value: 'imported', label: '题目已入库' },
+];
+
+function hasLatexRenderError(content = '') {
+  try {
+    const html = katex.renderToString(content, {
+      throwOnError: false,
+      displayMode: false,
+      errorColor: '#cc0000',
+      strict: false,
+    });
+    return typeof html === 'string' && html.includes('katex-error');
+  } catch {
+    return true;
+  }
+}
+
 function splitFilename(name = '') {
   const idx = name.lastIndexOf('.');
   if (idx <= 0) return { base: name || '', ext: '' };
@@ -40,6 +62,7 @@ function DocumentManagePage() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [docType, setDocType] = useState('');
+  const [questionStatus, setQuestionStatus] = useState('');
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
@@ -73,6 +96,20 @@ function DocumentManagePage() {
   const [editingFileExt, setEditingFileExt] = useState('');
   const [duplicateInBankByIndex, setDuplicateInBankByIndex] = useState({});
   const isPreviewFromQuestionBank = !!(previewDoc?.questionIds && previewDoc.questionIds.length > 0);
+  const previewLatexErrorCount = useMemo(() => {
+    const questions = previewResult?.questions || [];
+    let count = 0;
+    questions.forEach((q) => {
+      ['questionBody', 'answer', 'analysis', 'detailedSolution'].forEach((key) => {
+        (q?.[key] || []).forEach((b) => {
+          if (b?.type === 'latex' && (b?.content || '').trim() && hasLatexRenderError(b.content)) {
+            count += 1;
+          }
+        });
+      });
+    });
+    return count;
+  }, [previewResult]);
 
   const [uploadForm] = Form.useForm();
   const [editForm] = Form.useForm();
@@ -85,6 +122,7 @@ function DocumentManagePage() {
     try {
       const params = { page, page_size: pageSize, parent_id: currentFolderId };
       if (docType) params.doc_type = docType;
+      if (questionStatus) params.question_status = questionStatus;
       const res = await listDocuments(params);
       setDocuments(res.documents || []);
       setTotal(res.total || 0);
@@ -93,7 +131,7 @@ function DocumentManagePage() {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, docType, currentFolderId]);
+  }, [page, pageSize, docType, questionStatus, currentFolderId]);
 
   const fetchParseTasks = useCallback(async () => {
     setTasksLoading(true);
@@ -650,6 +688,22 @@ function DocumentManagePage() {
       render: (v, row) => (row.isFolder ? '文件夹' : (DOC_TYPES.find((t) => t.value === v)?.label || v)),
     },
     {
+      title: '状态',
+      dataIndex: 'questionStatus',
+      key: 'questionStatus',
+      width: 120,
+      render: (v, row) => {
+        if (row.isFolder) return '-';
+        const map = {
+          unparsed: { color: 'default', text: '未解析' },
+          unimported: { color: 'processing', text: '题目未入库' },
+          imported: { color: 'success', text: '题目已入库' },
+        };
+        const st = map[v] || map.unparsed;
+        return <Tag color={st.color}>{st.text}</Tag>;
+      },
+    },
+    {
       title: '标签',
       dataIndex: 'tags',
       key: 'tags',
@@ -737,6 +791,12 @@ function DocumentManagePage() {
             onChange={(v) => { setDocType(v); setPage(1); }}
             options={[{ value: '', label: '全部类型' }, ...DOC_TYPES]}
             style={{ width: 120 }}
+          />
+          <Select
+            value={questionStatus}
+            onChange={(v) => { setQuestionStatus(v); setPage(1); }}
+            options={QUESTION_STATUS_OPTIONS}
+            style={{ width: 140 }}
           />
           <Button icon={<ReloadOutlined />} onClick={fetchData}>刷新</Button>
           <Button icon={<PlusOutlined />} onClick={() => setCreateFolderOpen(true)}>
@@ -918,6 +978,9 @@ function DocumentManagePage() {
                 <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
                 <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
                 <Tag color="blue">{`共 ${previewResult.questions.length} 题`}</Tag>
+                <Tag color={previewLatexErrorCount > 0 ? 'error' : 'success'}>
+                  {`解析错误 ${previewLatexErrorCount}`}
+                </Tag>
                 {!isPreviewFromQuestionBank && (
                   <>
                     <Button loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('repaired')}>
