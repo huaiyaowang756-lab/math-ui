@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Typography, Select, Button, Pagination, Empty, Spin, Card, Modal, Form,
-  Input, Tag, message, Table, Space, Popconfirm, Upload, Breadcrumb,
+  Input, Tag, message, Table, Space, Popconfirm, Upload, Breadcrumb, List, Switch,
 } from 'antd';
 import {
   ReloadOutlined, UploadOutlined, DeleteOutlined, EditOutlined, FileOutlined,
@@ -10,9 +10,10 @@ import {
 } from '@ant-design/icons';
 import {
   uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
-  copyDocument,
+  copyDocument, listUploadTasks, getUploadTask, fixFormulaLatex, saveQuestions, updateUploadTask,
 } from '../api';
 import QuestionFieldsForm from '../components/QuestionFieldsForm';
+import QuestionCard from '../components/QuestionCard';
 
 const { Title, Text } = Typography;
 
@@ -36,9 +37,24 @@ function DocumentManagePage() {
   const [editingDoc, setEditingDoc] = useState(null);
   const [previewModalOpen, setPreviewModalOpen] = useState(false);
   const [previewDoc, setPreviewDoc] = useState(null);
+  const [previewResult, setPreviewResult] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [showAnswer, setShowAnswer] = useState(true);
+  const [showAnalysis, setShowAnalysis] = useState(true);
+  const [showDetailed, setShowDetailed] = useState(true);
+  const [previewDirtyByIndex, setPreviewDirtyByIndex] = useState({});
+  const [previewResultSavedByIndex, setPreviewResultSavedByIndex] = useState({});
+  const [previewSavingResultIndex, setPreviewSavingResultIndex] = useState(null);
+  const [previewSavedIdByIndex, setPreviewSavedIdByIndex] = useState({});
+  const [previewSavingToBankIndex, setPreviewSavingToBankIndex] = useState(null);
+  const [batchAddingToBank, setBatchAddingToBank] = useState(false);
+  const [previewTaskId, setPreviewTaskId] = useState('');
   const [parsingId, setParsingId] = useState(null);
+  const [parseUseLatex, setParseUseLatex] = useState(false);
   const [parseModalOpen, setParseModalOpen] = useState(false);
   const [parseTargetDoc, setParseTargetDoc] = useState(null);
+  const [parseTasks, setParseTasks] = useState([]);
+  const [tasksLoading, setTasksLoading] = useState(false);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
   const [folderPath, setFolderPath] = useState([{ id: '', name: '试卷管理' }]);
   const [clipboardDoc, setClipboardDoc] = useState(null);
@@ -66,9 +82,32 @@ function DocumentManagePage() {
     }
   }, [page, pageSize, docType, currentFolderId]);
 
+  const fetchParseTasks = useCallback(async () => {
+    setTasksLoading(true);
+    try {
+      const res = await listUploadTasks({ limit: 50 });
+      setParseTasks((res.tasks || []).filter((t) => !!t.documentId));
+    } catch {
+      setParseTasks([]);
+    } finally {
+      setTasksLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     fetchData();
   }, [fetchData]);
+
+  useEffect(() => {
+    fetchParseTasks();
+  }, [fetchParseTasks]);
+
+  const hasProcessingTask = parseTasks.some((t) => t.status === 'pending' || t.status === 'processing');
+  useEffect(() => {
+    if (!hasProcessingTask) return undefined;
+    const timer = setInterval(fetchParseTasks, 3000);
+    return () => clearInterval(timer);
+  }, [hasProcessingTask, fetchParseTasks]);
 
   const handleUpload = async (values) => {
     const fileList = values.file;
@@ -140,8 +179,35 @@ function DocumentManagePage() {
   };
 
   const handlePreview = (doc) => {
-    setPreviewDoc(doc);
-    setPreviewModalOpen(true);
+    const latestCompleted = parseTasks.find((t) => t.documentId === doc.id && t.status === 'completed');
+    if (!latestCompleted) {
+      message.warning('该试卷暂无已完成的解析任务');
+      return;
+    }
+    setPreviewLoading(true);
+    getUploadTask(latestCompleted.id)
+      .then((res) => {
+        const task = res.task;
+        if (!task?.result) {
+          message.warning('该任务暂无解析结果');
+          return;
+        }
+        setPreviewDoc(doc);
+        setPreviewTaskId(latestCompleted.id);
+        setPreviewResult(task.result);
+        setPreviewDirtyByIndex({});
+        setPreviewResultSavedByIndex({});
+        setPreviewSavedIdByIndex({});
+        setPreviewSavingResultIndex(null);
+        setPreviewSavingToBankIndex(null);
+        setPreviewModalOpen(true);
+      })
+      .catch(() => {
+        message.error('加载解析结果失败');
+      })
+      .finally(() => {
+        setPreviewLoading(false);
+      });
   };
 
   const handleOpenParse = (doc) => {
@@ -168,15 +234,151 @@ function DocumentManagePage() {
     setParsingId(parseTargetDoc.id);
     setParseModalOpen(false);
     try {
-      await parseDocument(parseTargetDoc.id, false, presets);
-      message.success('已提交解析任务，正在跳转到导入试题页面');
-      navigate('/upload');
+      await parseDocument(parseTargetDoc.id, parseUseLatex, presets);
+      message.success('已提交解析任务，可在页面顶部查看解析进度');
+      await fetchParseTasks();
     } catch (err) {
       message.error(err.response?.data?.error || '解析任务创建失败');
     } finally {
       setParsingId(null);
       setParseTargetDoc(null);
     }
+  };
+
+  const handleSaveResult = async (index) => {
+    if (!previewTaskId || !previewResult) {
+      message.warning('缺少任务信息，无法保存结果');
+      return;
+    }
+    setPreviewSavingResultIndex(index);
+    try {
+      await updateUploadTask(previewTaskId, { result: previewResult });
+      setPreviewResultSavedByIndex((prev) => ({ ...prev, [index]: true }));
+      setPreviewDirtyByIndex((prev) => ({ ...prev, [index]: false }));
+      message.success('结果已保存');
+    } catch (err) {
+      message.error(err.response?.data?.error || '保存结果失败');
+    } finally {
+      setPreviewSavingResultIndex(null);
+    }
+  };
+
+  const saveQuestionToBank = async (index) => {
+    const q = previewResult?.questions?.[index];
+    if (!q || !previewResult) return;
+    setPreviewSavingToBankIndex(index);
+    try {
+      const payload = {
+        session_id: previewResult.session_id,
+        source_filename: previewResult.source_filename || previewDoc?.filename || '',
+        asset_base_url: previewResult.asset_base_url || '',
+        source_document_id: previewDoc?.id || '',
+        source_document_filename: previewDoc?.filename || '',
+        questions: [q],
+      };
+      const res = await saveQuestions(payload);
+      if (res.success && res.ids && res.ids[0]) {
+        setPreviewSavedIdByIndex((prev) => ({ ...prev, [index]: res.ids[0] }));
+        return true;
+      } else {
+        return false;
+      }
+    } catch (err) {
+      message.error(err.response?.data?.error || '保存失败');
+      return false;
+    } finally {
+      setPreviewSavingToBankIndex(null);
+    }
+  };
+
+  const handleAddToQuestionBank = async (index) => {
+    const ok = await saveQuestionToBank(index);
+    if (ok) message.success('已添加到题库');
+    else message.error('添加失败');
+  };
+
+  const handleBatchAddToQuestionBank = async (mode = 'all') => {
+    const totalCount = previewResult?.questions?.length || 0;
+    if (!totalCount) return;
+    const repairedSet = new Set([
+      ...Object.keys(previewDirtyByIndex).filter((k) => !!previewDirtyByIndex[k]).map((k) => Number(k)),
+      ...Object.keys(previewResultSavedByIndex).filter((k) => !!previewResultSavedByIndex[k]).map((k) => Number(k)),
+    ]);
+    const candidates = Array.from({ length: totalCount }, (_, i) => i)
+      .filter((i) => !previewSavedIdByIndex[i])
+      .filter((i) => (mode === 'repaired' ? repairedSet.has(i) : true));
+    if (!candidates.length) {
+      message.warning(mode === 'repaired' ? '没有可添加的已修复题目' : '没有可添加的题目');
+      return;
+    }
+    setBatchAddingToBank(true);
+    let successCount = 0;
+    for (let i = 0; i < candidates.length; i += 1) {
+      // eslint-disable-next-line no-await-in-loop
+      const ok = await saveQuestionToBank(candidates[i]);
+      if (ok) successCount += 1;
+    }
+    setBatchAddingToBank(false);
+    if (successCount > 0) message.success(`已添加 ${successCount} 道题到题库`);
+    if (successCount < candidates.length) message.warning(`有 ${candidates.length - successCount} 道题添加失败`);
+  };
+
+  const handleFixLatex = async (questionIndex, sectionKey, blockIndex, latex) => {
+    const src = (latex || '').trim();
+    if (!src) {
+      message.warning('该公式内容为空，无法修复');
+      return;
+    }
+    try {
+      const res = await fixFormulaLatex(src);
+      const fixed = (res?.latex || '').trim();
+      if (!fixed) {
+        message.error(res?.error || 'AI 修复失败');
+        return;
+      }
+      setPreviewResult((prev) => {
+        if (!prev?.questions?.[questionIndex]) return prev;
+        const questionsNext = [...prev.questions];
+        const q = { ...questionsNext[questionIndex] };
+        const arr = [...(q[sectionKey] || [])];
+        if (!arr[blockIndex] || arr[blockIndex].type !== 'latex') return prev;
+        arr[blockIndex] = { ...arr[blockIndex], content: fixed };
+        q[sectionKey] = arr;
+        questionsNext[questionIndex] = q;
+        return { ...prev, questions: questionsNext };
+      });
+      setPreviewDirtyByIndex((prev) => ({ ...prev, [questionIndex]: true }));
+      setPreviewResultSavedByIndex((prev) => ({ ...prev, [questionIndex]: false }));
+      message.success('AI 修复完成');
+    } catch (err) {
+      message.error(err.response?.data?.error || 'AI 修复失败');
+    }
+  };
+
+  const hasUnsavedResult = Object.values(previewDirtyByIndex).some(Boolean);
+  const handleClosePreview = () => {
+    const close = () => {
+      setPreviewModalOpen(false);
+      setPreviewDoc(null);
+      setPreviewTaskId('');
+      setPreviewResult(null);
+      setPreviewDirtyByIndex({});
+      setPreviewResultSavedByIndex({});
+      setPreviewSavedIdByIndex({});
+      setPreviewSavingResultIndex(null);
+      setPreviewSavingToBankIndex(null);
+    };
+    if (!hasUnsavedResult) {
+      close();
+      return;
+    }
+    Modal.confirm({
+      title: '存在未保存结果',
+      content: '当前有 AI 修复结果尚未保存，确认直接关闭吗？',
+      okText: '直接关闭',
+      cancelText: '继续编辑',
+      onOk: close,
+    });
   };
 
   const handleDelete = async (id) => {
@@ -307,6 +509,9 @@ function DocumentManagePage() {
       render: (_, row) => {
         const name = (row.filename || row.url || '').toLowerCase();
         const isDoc = name.endsWith('.doc') || name.endsWith('.docx');
+        const latestTask = parseTasks.find((t) => t.documentId === row.id);
+        const latestCompletedTask = parseTasks.find((t) => t.documentId === row.id && t.status === 'completed');
+        const parsing = latestTask?.status === 'pending' || latestTask?.status === 'processing';
         if (row.isFolder) {
           return (
             <Space size="small" wrap={false}>
@@ -326,14 +531,20 @@ function DocumentManagePage() {
               type="link"
               size="small"
               icon={<ThunderboltOutlined />}
-              loading={parsingId === row.id}
+              loading={parsingId === row.id || parsing}
               onClick={() => handleOpenParse(row)}
             >
-              导入试卷
+              {parsing ? '解析中' : '解析题目'}
             </Button>
           )}
-          <Button type="link" size="small" icon={<EyeOutlined />} onClick={() => handlePreview(row)}>
-            预览
+          <Button
+            type="link"
+            size="small"
+            icon={<EyeOutlined />}
+            disabled={!latestCompletedTask}
+            onClick={() => handlePreview(row)}
+          >
+            查看题目
           </Button>
           <Button type="link" size="small" icon={<DownloadOutlined />} href={`/api/documents/${row.id}/download/`}>
             下载
@@ -380,6 +591,32 @@ function DocumentManagePage() {
           <Breadcrumb items={breadcrumbItems} />
           {clipboardDoc && <Text type="secondary">{`剪贴板：${clipboardDoc.name}`}</Text>}
         </Space>
+      </Card>
+
+      <Card
+        size="small"
+        style={{ marginBottom: 12 }}
+        title="解析中试卷"
+        extra={<Button type="link" size="small" onClick={fetchParseTasks} loading={tasksLoading}>刷新任务</Button>}
+      >
+        {(parseTasks.filter((t) => t.status === 'pending' || t.status === 'processing').length === 0) ? (
+          <Text type="secondary">当前无解析中的试卷</Text>
+        ) : (
+          <List
+            size="small"
+            dataSource={parseTasks.filter((t) => t.status === 'pending' || t.status === 'processing')}
+            renderItem={(task) => (
+              <List.Item>
+                <Space>
+                  <Tag color={task.status === 'processing' ? 'processing' : 'default'}>
+                    {task.status === 'processing' ? `解析中 ${task.progress || 0}%` : '排队中'}
+                  </Tag>
+                  <span>{task.sourceFilename}</span>
+                </Space>
+              </List.Item>
+            )}
+          />
+        )}
       </Card>
 
       <Card size="small">
@@ -498,21 +735,53 @@ function DocumentManagePage() {
 
       {/* 预览弹窗 */}
       <Modal
-        title={previewDoc ? `预览：${previewDoc.filename || '(未命名)'}` : '预览'}
+        title={previewDoc ? `解析结果预览：${previewDoc.filename || '(未命名)'}` : '解析结果预览'}
         open={previewModalOpen}
-        onCancel={() => { setPreviewModalOpen(false); setPreviewDoc(null); }}
+        onCancel={handleClosePreview}
         footer={null}
-        width="90%"
+        width="92%"
         style={{ top: 24 }}
-        styles={{ body: { height: 'calc(100vh - 120px)', padding: 0 } }}
+        styles={{ body: { maxHeight: 'calc(100vh - 140px)', overflow: 'auto' } }}
       >
-        {previewDoc && (
-          <iframe
-            src={`/api/documents/${previewDoc.id}/preview-pdf/`}
-            title="文档预览"
-            style={{ width: '100%', height: '100%', border: 'none' }}
-          />
-        )}
+        <Spin spinning={previewLoading}>
+          {!previewResult?.questions?.length ? (
+            <Empty description="暂无解析题目" />
+          ) : (
+            <Space direction="vertical" style={{ width: '100%' }} size={12}>
+              <Space size="large">
+                <Switch checked={showAnswer} onChange={setShowAnswer} checkedChildren="答案" unCheckedChildren="答案" />
+                <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
+                <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
+                <Tag color="blue">{`共 ${previewResult.questions.length} 题`}</Tag>
+                <Button loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('repaired')}>
+                  批量添加已修复
+                </Button>
+                <Button type="primary" loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('all')}>
+                  批量添加全部
+                </Button>
+              </Space>
+              {previewResult.questions.map((q, i) => (
+                <QuestionCard
+                  key={`${q.index || i}-${i}`}
+                  question={q}
+                  assetBaseUrl={previewResult.asset_base_url || ''}
+                  showAnswer={showAnswer}
+                  showAnalysis={showAnalysis}
+                  showDetailed={showDetailed}
+                  onFixLatex={(sectionKey, blockIndex, latex) => handleFixLatex(i, sectionKey, blockIndex, latex)}
+                  previewSave={!!previewDirtyByIndex[i]}
+                  previewSaveText="保存结果"
+                  onSave={() => handleSaveResult(i)}
+                  saving={previewSavingResultIndex === i}
+                  saved={!!previewResultSavedByIndex[i]}
+                  onAddToQuestionBank={() => handleAddToQuestionBank(i)}
+                  addingToQuestionBank={previewSavingToBankIndex === i}
+                  addedToQuestionBank={!!previewSavedIdByIndex[i]}
+                />
+              ))}
+            </Space>
+          )}
+        </Spin>
       </Modal>
 
       {/* 编辑弹窗 */}
@@ -563,6 +832,17 @@ function DocumentManagePage() {
       >
         <div style={{ marginBottom: 16, color: '#666' }}>
           可对解析出的题目预设属性值，不设置则默认为空。导入后可在解析任务详情中对各题进行二次修正。
+        </div>
+        <div style={{ marginBottom: 12 }}>
+          <Space>
+            <Text type="secondary">公式处理</Text>
+            <Switch
+              checked={parseUseLatex}
+              onChange={setParseUseLatex}
+              checkedChildren="转 LaTeX"
+              unCheckedChildren="保留图片"
+            />
+          </Space>
         </div>
         <Form form={parseForm} layout="vertical" onFinish={handleParseSubmit}>
           <QuestionFieldsForm showDescription={false} showKnowledgePoints={true} />

@@ -52,6 +52,10 @@ function QuestionCard({
   onAddToBasket,
   inBasket = false,
   onFixLatex,
+  onAddToQuestionBank,
+  addingToQuestionBank = false,
+  addedToQuestionBank = false,
+  previewSaveText = '保存本题',
 }) {
   const {
     index, questionType, questionBody, answer, analysis, detailedSolution,
@@ -89,7 +93,24 @@ function QuestionCard({
           loading={saving}
           onClick={onSave}
         >
-          保存本题
+          {previewSaveText}
+        </Button>
+      )
+    );
+  }
+  if (onAddToQuestionBank) {
+    extraButtons.push(
+      addedToQuestionBank ? (
+        <Tag key="bank-saved" icon={<CheckCircleOutlined />} color="success">已入题库</Tag>
+      ) : (
+        <Button
+          key="bank-save"
+          type="default"
+          size="small"
+          loading={addingToQuestionBank}
+          onClick={onAddToQuestionBank}
+        >
+          添加到题库
         </Button>
       )
     );

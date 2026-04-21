@@ -52,6 +52,12 @@ export async function deleteUploadTask(taskId) {
   return res.data;
 }
 
+/** 更新上传解析任务（如回写修复后的 result） */
+export async function updateUploadTask(taskId, data) {
+  const res = await api.put(`/upload/tasks/${taskId}/`, data);
+  return res.data;
+}
+
 /**
  * 保存确认后的题目到数据库
  * @param {{ session_id, source_filename, asset_base_url, questions }} data
