@@ -89,6 +89,7 @@ function DocumentManagePage() {
   const [parseTasks, setParseTasks] = useState([]);
   const [tasksLoading, setTasksLoading] = useState(false);
   const [createFolderOpen, setCreateFolderOpen] = useState(false);
+  const [importingFolders, setImportingFolders] = useState(false);
   const [folderPath, setFolderPath] = useState([{ id: '', name: '试卷管理' }]);
   const [clipboardDoc, setClipboardDoc] = useState(null);
   const [draggingId, setDraggingId] = useState(null);
@@ -621,6 +622,75 @@ function DocumentManagePage() {
     }
   };
 
+  const normalizeFolderTreeRoots = (raw) => {
+    if (Array.isArray(raw)) return raw;
+    if (raw && typeof raw === 'object') {
+      if (Array.isArray(raw.children)) return [raw];
+      if (Array.isArray(raw.nodes)) return raw.nodes;
+      if (Array.isArray(raw.data)) return raw.data;
+    }
+    return [];
+  };
+
+  const buildFolderNode = (node) => {
+    if (!node || typeof node !== 'object') return null;
+    const name = String(node.title || node.name || '').trim();
+    if (!name) return null;
+    const childrenRaw = Array.isArray(node.children) ? node.children : [];
+    const children = childrenRaw.map(buildFolderNode).filter(Boolean);
+    return { name, children };
+  };
+
+  const countFolderNodes = (nodes = []) => nodes.reduce(
+    (sum, n) => sum + 1 + countFolderNodes(n.children || []),
+    0
+  );
+
+  const createFolderTree = async (nodes, parentId = '') => {
+    let createdCount = 0;
+    for (let i = 0; i < nodes.length; i += 1) {
+      const current = nodes[i];
+      // eslint-disable-next-line no-await-in-loop
+      const res = await createDocumentFolder({
+        name: current.name,
+        parentId: parentId || '',
+        order: i,
+      });
+      createdCount += 1;
+      const newParentId = res?.folder?.id || '';
+      if ((current.children || []).length > 0 && newParentId) {
+        // eslint-disable-next-line no-await-in-loop
+        const childCount = await createFolderTree(current.children, newParentId);
+        createdCount += childCount;
+      }
+    }
+    return createdCount;
+  };
+
+  const handleImportFolderJson = async (file) => {
+    if (!file) return false;
+    setImportingFolders(true);
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      const roots = normalizeFolderTreeRoots(data).map(buildFolderNode).filter(Boolean);
+      if (roots.length === 0) {
+        message.error('未识别到可导入的文件夹节点（需要 title/name 与 children）');
+        return false;
+      }
+      const totalNodes = countFolderNodes(roots);
+      await createFolderTree(roots, currentFolderId);
+      message.success(`导入成功，已创建 ${totalNodes} 个文件夹`);
+      fetchData();
+      return false;
+    } catch (err) {
+      message.error(err?.message || '导入失败，请检查 JSON 格式');
+      return false;
+    } finally {
+      setImportingFolders(false);
+    }
+  };
+
   const openFolder = (row) => {
     if (!row.isFolder) return;
     setFolderPath((prev) => [...prev, { id: row.id, name: row.filename || '未命名文件夹' }]);
@@ -802,6 +872,17 @@ function DocumentManagePage() {
           <Button icon={<PlusOutlined />} onClick={() => setCreateFolderOpen(true)}>
             新建文件夹
           </Button>
+          <Upload
+            beforeUpload={handleImportFolderJson}
+            showUploadList={false}
+            accept=".json,application/json"
+            maxCount={1}
+            disabled={importingFolders}
+          >
+            <Button icon={<UploadOutlined />} loading={importingFolders}>
+              导入文件夹结构
+            </Button>
+          </Upload>
           <Button onClick={handlePaste} disabled={!clipboardDoc}>
             粘贴
           </Button>
