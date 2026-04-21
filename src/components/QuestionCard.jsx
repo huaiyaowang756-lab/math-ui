@@ -56,6 +56,7 @@ function QuestionCard({
   addingToQuestionBank = false,
   addedToQuestionBank = false,
   previewSaveText = '保存本题',
+  duplicateInBankId = '',
 }) {
   const {
     index, questionType, questionBody, answer, analysis, detailedSolution,
@@ -199,6 +200,9 @@ function QuestionCard({
           {qtDisplay && qtDisplay.length > 0 && qtDisplay.map((qt) => (
             <Tag key={`qt-${qt.id}`} color="cyan">{qt.name}</Tag>
           ))}
+          {duplicateInBankId && (
+            <Tag color="gold">题库已存在</Tag>
+          )}
           {hasSourceDoc && (
             <Tag icon={<FileTextOutlined />} color="default">
               来源：{sourceDocumentFilename || '原试卷'}

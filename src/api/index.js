@@ -67,6 +67,12 @@ export async function saveQuestions(data) {
   return res.data;
 }
 
+/** 批量检测题目是否已在题库中 */
+export async function checkQuestionDuplicates(questions = []) {
+  const res = await api.post('/questions/check-duplicates/', { questions });
+  return res.data;
+}
+
 /**
  * 获取已保存的题目列表
  * @param {{ page, page_size, question_type, status }} params

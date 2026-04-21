@@ -11,7 +11,7 @@ import {
 import {
   uploadDocument, listDocuments, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
   copyDocument, listUploadTasks, getUploadTask, fixFormulaLatex, saveQuestions, updateUploadTask,
-  listQuestions, finalizeDocumentQuestions, updateQuestion,
+  listQuestions, finalizeDocumentQuestions, updateQuestion, checkQuestionDuplicates,
 } from '../api';
 import QuestionFieldsForm from '../components/QuestionFieldsForm';
 import QuestionCard from '../components/QuestionCard';
@@ -71,6 +71,7 @@ function DocumentManagePage() {
   const [draggingId, setDraggingId] = useState(null);
   const [dropFolderId, setDropFolderId] = useState('');
   const [editingFileExt, setEditingFileExt] = useState('');
+  const [duplicateInBankByIndex, setDuplicateInBankByIndex] = useState({});
   const isPreviewFromQuestionBank = !!(previewDoc?.questionIds && previewDoc.questionIds.length > 0);
 
   const [uploadForm] = Form.useForm();
@@ -218,6 +219,7 @@ function DocumentManagePage() {
           setPreviewSavedIdByIndex({});
           setPreviewSavingResultIndex(null);
           setPreviewSavingToBankIndex(null);
+          setDuplicateInBankByIndex({});
           setPreviewModalOpen(true);
         })
         .catch(() => message.error('加载题库题目失败'))
@@ -245,6 +247,20 @@ function DocumentManagePage() {
         setPreviewSavedIdByIndex({});
         setPreviewSavingResultIndex(null);
         setPreviewSavingToBankIndex(null);
+        const taskQuestions = task.result?.questions || [];
+        if (taskQuestions.length > 0) {
+          checkQuestionDuplicates(taskQuestions)
+            .then((dupRes) => {
+              const map = {};
+              (dupRes.duplicates || []).forEach((d) => {
+                map[d.input_index] = d.existing_id;
+              });
+              setDuplicateInBankByIndex(map);
+            })
+            .catch(() => setDuplicateInBankByIndex({}));
+        } else {
+          setDuplicateInBankByIndex({});
+        }
         setPreviewModalOpen(true);
       })
       .catch(() => {
@@ -348,21 +364,28 @@ function DocumentManagePage() {
       const res = await saveQuestions(payload);
       if (res.success && res.ids && res.ids[0]) {
         setPreviewSavedIdByIndex((prev) => ({ ...prev, [index]: res.ids[0] }));
-        return res.ids[0];
-      } else {
-        return null;
+        return { handled: true, id: res.ids[0], isDuplicate: false };
       }
+      const dup = (res.skipped_duplicates || [])[0];
+      const existingId = dup?.existing_id || null;
+      if (existingId) {
+        setPreviewSavedIdByIndex((prev) => ({ ...prev, [index]: existingId }));
+        return { handled: true, id: existingId, isDuplicate: true };
+      }
+      return { handled: false, id: null, isDuplicate: false };
     } catch (err) {
       message.error(err.response?.data?.error || '保存失败');
-      return null;
+      return { handled: false, id: null, isDuplicate: false };
     } finally {
       setPreviewSavingToBankIndex(null);
     }
   };
 
   const handleAddToQuestionBank = async (index) => {
-    const id = await saveQuestionToBank(index);
-    if (id) message.success('已添加到题库');
+    const result = await saveQuestionToBank(index);
+    if (result?.handled && result?.id) {
+      message.success(result.isDuplicate ? '题目重复，已关联到已有题目' : '已添加到题库');
+    }
     else message.error('添加失败');
   };
 
@@ -381,27 +404,36 @@ function DocumentManagePage() {
       return;
     }
     setBatchAddingToBank(true);
+    let handledCount = 0;
     let successCount = 0;
-    const newlyAddedIds = [];
+    let duplicateCount = 0;
+    const linkedIds = [];
     for (let i = 0; i < candidates.length; i += 1) {
       // eslint-disable-next-line no-await-in-loop
-      const id = await saveQuestionToBank(candidates[i]);
-      if (id) {
-        successCount += 1;
-        newlyAddedIds.push(id);
+      const result = await saveQuestionToBank(candidates[i]);
+      if (result?.handled && result?.id) {
+        handledCount += 1;
+        linkedIds.push(result.id);
+        if (result.isDuplicate) duplicateCount += 1;
+        else successCount += 1;
       }
     }
     setBatchAddingToBank(false);
-    if (successCount > 0) message.success(`已添加 ${successCount} 道题到题库`);
-    if (successCount < candidates.length) message.warning(`有 ${candidates.length - successCount} 道题添加失败`);
+    if (successCount > 0 || duplicateCount > 0) {
+      const msgParts = [];
+      if (successCount > 0) msgParts.push(`新增 ${successCount} 题`);
+      if (duplicateCount > 0) msgParts.push(`重复关联 ${duplicateCount} 题`);
+      message.success(`已处理 ${handledCount} 道题（${msgParts.join('，')}）`);
+    }
+    if (handledCount < candidates.length) message.warning(`有 ${candidates.length - handledCount} 道题添加失败`);
 
-    if (mode === 'all' && successCount === candidates.length && previewDoc?.id) {
+    if (mode === 'all' && handledCount === candidates.length && previewDoc?.id) {
       const mergedIds = Array.from(new Set([
         ...(previewDoc.questionIds || []),
         ...Object.values(previewSavedIdByIndex).filter(Boolean),
-        ...newlyAddedIds,
+        ...linkedIds,
       ]));
-      if (mergedIds.length >= totalCount) {
+      if (mergedIds.length) {
         try {
           await finalizeDocumentQuestions(previewDoc.id, {
             questionIds: mergedIds,
@@ -410,6 +442,7 @@ function DocumentManagePage() {
           message.success('已完成入库并清理解析快照');
           fetchData();
           fetchParseTasks();
+          setPreviewDoc((prev) => (prev ? { ...prev, questionIds: mergedIds } : prev));
         } catch (err) {
           message.error(err.response?.data?.error || '回填题目列表失败');
         }
@@ -469,6 +502,7 @@ function DocumentManagePage() {
       setPreviewSavedIdByIndex({});
       setPreviewSavingResultIndex(null);
       setPreviewSavingToBankIndex(null);
+      setDuplicateInBankByIndex({});
     };
     if (!hasUnsavedResult) {
       close();
@@ -912,6 +946,7 @@ function DocumentManagePage() {
                   onAddToQuestionBank={isPreviewFromQuestionBank ? null : () => handleAddToQuestionBank(i)}
                   addingToQuestionBank={isPreviewFromQuestionBank ? false : previewSavingToBankIndex === i}
                   addedToQuestionBank={isPreviewFromQuestionBank ? true : !!previewSavedIdByIndex[i]}
+                  duplicateInBankId={duplicateInBankByIndex[i] || ''}
                 />
               ))}
             </Space>
