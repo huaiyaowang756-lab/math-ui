@@ -204,6 +204,12 @@ export async function createDocumentFolder(data) {
   return res.data;
 }
 
+/** 创建自组试卷（维护题目 ID 列表） */
+export async function createPaperDocument(data) {
+  const res = await api.post('/documents/papers/create/', data);
+  return res.data;
+}
+
 /** 获取单个文档 */
 export async function getDocument(id) {
   const res = await api.get(`/documents/${id}/`);

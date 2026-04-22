@@ -3,14 +3,15 @@ import { useNavigate } from 'react-router-dom';
 import katex from 'katex';
 import {
   Typography, Select, Button, Pagination, Empty, Spin, Card, Modal, Form,
-  Input, Tag, message, Table, Space, Upload, Breadcrumb, List, Switch, Tooltip, Dropdown, TreeSelect,
+  Input, Tag, message, Table, Space, Upload, Breadcrumb, List, Switch, Tooltip, Dropdown, TreeSelect, Drawer, Radio,
 } from 'antd';
 import {
   ReloadOutlined, UploadOutlined, DeleteOutlined, EditOutlined, FileOutlined,
-  EyeOutlined, DownloadOutlined, ThunderboltOutlined, FolderOutlined, PlusOutlined, MoreOutlined,
+  EyeOutlined, DownloadOutlined, ThunderboltOutlined, FolderOutlined, PlusOutlined, MoreOutlined, ShoppingCartOutlined,
 } from '@ant-design/icons';
 import {
   uploadDocument, listDocuments, getDocument, updateDocument, deleteDocument, parseDocument, createDocumentFolder,
+  createPaperDocument,
   copyDocument, listUploadTasks, getUploadTask, fixFormulaLatex, saveQuestions, updateUploadTask,
   listQuestions, finalizeDocumentQuestions, updateQuestion, checkQuestionDuplicates,
 } from '../api';
@@ -32,6 +33,12 @@ const QUESTION_STATUS_OPTIONS = [
   { value: 'imported', label: '题目已入库' },
 ];
 const ROOT_FOLDER_VALUE = '__ROOT__';
+const QUESTION_TYPE_LABELS = {
+  single_choice: { label: '单选题', color: 'blue' },
+  multiple_choice: { label: '多选题', color: 'purple' },
+  fill_blank: { label: '填空题', color: 'green' },
+  solution: { label: '解答题', color: 'orange' },
+};
 
 function hasLatexRenderError(content = '') {
   try {
@@ -45,6 +52,24 @@ function hasLatexRenderError(content = '') {
   } catch {
     return true;
   }
+}
+
+function getQuestionPreviewText(question = {}) {
+  const blocks = question.questionBody || [];
+  const text = blocks
+    .filter((b) => b?.type === 'text' && (b?.content || '').trim())
+    .map((b) => b.content.trim())
+    .join(' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text) return text;
+  const latex = blocks
+    .filter((b) => b?.type === 'latex' && (b?.content || '').trim())
+    .map((b) => b.content.trim())
+    .join(' ')
+    .trim();
+  if (latex) return latex;
+  return '（无题干文本）';
 }
 
 function splitFilename(name = '') {
@@ -84,6 +109,11 @@ function DocumentManagePage() {
   const [previewSavingToBankIndex, setPreviewSavingToBankIndex] = useState(null);
   const [previewMetaEditingIndex, setPreviewMetaEditingIndex] = useState(null);
   const [previewMetaSaving, setPreviewMetaSaving] = useState(false);
+  const [paperBasket, setPaperBasket] = useState([]); // [{id, question}]
+  const [paperBasketOpen, setPaperBasketOpen] = useState(false);
+  const [paperSavingOpen, setPaperSavingOpen] = useState(false);
+  const [paperSaveMode, setPaperSaveMode] = useState('new'); // new | append_current
+  const [paperSaving, setPaperSaving] = useState(false);
   const [batchAddingToBank, setBatchAddingToBank] = useState(false);
   const [previewTaskId, setPreviewTaskId] = useState('');
   const [parsingId, setParsingId] = useState(null);
@@ -109,6 +139,7 @@ function DocumentManagePage() {
   const [folderTreeData, setFolderTreeData] = useState([]);
   const [folderTreeLoading, setFolderTreeLoading] = useState(false);
   const isPreviewFromQuestionBank = !!(previewDoc?.questionIds && previewDoc.questionIds.length > 0);
+  const isCustomPaperPreview = isPreviewFromQuestionBank && !(previewDoc?.url || '').trim();
   const previewLatexErrorCount = useMemo(() => {
     const questions = previewResult?.questions || [];
     let count = 0;
@@ -129,6 +160,7 @@ function DocumentManagePage() {
   const [parseForm] = Form.useForm();
   const [folderForm] = Form.useForm();
   const [previewMetaForm] = Form.useForm();
+  const [paperSaveForm] = Form.useForm();
   const currentFolderId = folderPath[folderPath.length - 1]?.id || '';
 
   const fetchData = useCallback(async () => {
@@ -442,6 +474,83 @@ function DocumentManagePage() {
       message.success(result.isDuplicate ? '题目重复，已关联到已有题目' : '已添加到题库');
     }
     else message.error('添加失败');
+  };
+
+  const handleAddToPaperBasket = (q) => {
+    if (!q?.id) return;
+    setPaperBasket((prev) => {
+      if (prev.some((x) => x.id === q.id)) return prev;
+      return [...prev, { id: q.id, question: q }];
+    });
+  };
+  const handleAddAllToPaperBasket = () => {
+    const questions = previewResult?.questions || [];
+    if (!questions.length) {
+      message.warning('暂无可添加题目');
+      return;
+    }
+    setPaperBasket((prev) => {
+      const idSet = new Set(prev.map((x) => x.id));
+      const additions = questions
+        .filter((q) => q?.id)
+        .filter((q) => !idSet.has(q.id))
+        .map((q) => ({ id: q.id, question: q }));
+      if (!additions.length) return prev;
+      message.success(`已添加 ${additions.length} 道题到试题篮`);
+      return [...prev, ...additions];
+    });
+  };
+  const handleRemoveFromPaperBasket = (qid) => {
+    setPaperBasket((prev) => prev.filter((x) => x.id !== qid));
+  };
+  const handleOpenPaperSave = () => {
+    if (paperBasket.length === 0) {
+      message.warning('试题篮为空，请先添加题目');
+      return;
+    }
+    setPaperSaveMode('new');
+    paperSaveForm.setFieldsValue({
+      name: '',
+      parentId: currentFolderId,
+    });
+    setFolderTreeLoading(true);
+    fetchFoldersByParent('')
+      .then((rootFolders) => setFolderTreeData(toLazyTreeNodes(rootFolders)))
+      .catch(() => setFolderTreeData([]))
+      .finally(() => setFolderTreeLoading(false));
+    setPaperSavingOpen(true);
+  };
+  const handleSavePaper = async () => {
+    const values = await paperSaveForm.validateFields();
+    const basketQuestionIds = Array.from(new Set(paperBasket.map((x) => x.id)));
+    if (!basketQuestionIds.length) {
+      message.warning('试题篮为空');
+      return;
+    }
+    setPaperSaving(true);
+    try {
+      if (paperSaveMode === 'append_current' && previewDoc?.id) {
+        const merged = Array.from(new Set([...(previewDoc.questionIds || []), ...basketQuestionIds]));
+        await finalizeDocumentQuestions(previewDoc.id, { questionIds: merged });
+        setPreviewDoc((prev) => (prev ? { ...prev, questionIds: merged, questionStatus: 'imported' } : prev));
+        message.success('已追加到当前试卷');
+      } else {
+        await createPaperDocument({
+          name: values.name || '',
+          parentId: values.parentId || '',
+          questionIds: basketQuestionIds,
+        });
+        message.success('试卷已保存');
+      }
+      setPaperBasket([]);
+      setPaperSavingOpen(false);
+      setPaperBasketOpen(false);
+      fetchData();
+    } catch (err) {
+      message.error(err.response?.data?.error || '保存试卷失败');
+    } finally {
+      setPaperSaving(false);
+    }
   };
 
   const handleBatchAddToQuestionBank = async (mode = 'all') => {
@@ -1057,7 +1166,7 @@ function DocumentManagePage() {
         ];
         return (
         <Space size="small" wrap={false} style={{ whiteSpace: 'nowrap' }}>
-          {isDoc && (
+          {isDoc && row.questionStatus !== 'imported' && (
             <Button
               type="link"
               size="small"
@@ -1338,9 +1447,16 @@ function DocumentManagePage() {
                 <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
                 <Switch checked={showMeta} onChange={setShowMeta} checkedChildren="描述/特征" unCheckedChildren="描述/特征" />
                 <Tag color="blue">{`共 ${previewResult.questions.length} 题`}</Tag>
+                <Tag color="purple">{`试题篮 ${paperBasket.length}`}</Tag>
                 <Tag color={previewLatexErrorCount > 0 ? 'error' : 'success'}>
                   {`解析错误 ${previewLatexErrorCount}`}
                 </Tag>
+                <Button onClick={handleAddAllToPaperBasket}>添加全部到试题篮</Button>
+                {isPreviewFromQuestionBank && previewDoc?.id && (
+                  <Button icon={<DownloadOutlined />} onClick={() => window.open(`/api/documents/${previewDoc.id}/download/`, '_blank')}>
+                    下载试卷
+                  </Button>
+                )}
                 {!isPreviewFromQuestionBank && (
                   <>
                     <Button loading={batchAddingToBank} onClick={() => handleBatchAddToQuestionBank('repaired')}>
@@ -1373,11 +1489,146 @@ function DocumentManagePage() {
                   duplicateInBankId={duplicateInBankByIndex[i] || ''}
                   editable={isPreviewFromQuestionBank}
                   onEdit={isPreviewFromQuestionBank ? () => openPreviewMetaEditor(i) : null}
+                  onAddToBasket={() => handleAddToPaperBasket(q)}
+                  inBasket={paperBasket.some((x) => x.id === q.id)}
+                  showSourceDocActions={!isCustomPaperPreview}
                 />
               ))}
             </Space>
           )}
         </Spin>
+      </Modal>
+
+      <div
+        style={{
+          position: 'fixed',
+          right: 24,
+          bottom: 24,
+          zIndex: 1000,
+        }}
+      >
+        <Button
+          type="primary"
+          size="large"
+          icon={<ShoppingCartOutlined />}
+          onClick={() => setPaperBasketOpen(true)}
+          style={{
+            height: 56,
+            paddingLeft: 20,
+            paddingRight: 20,
+            boxShadow: '0 2px 12px rgba(0,0,0,0.15)',
+          }}
+        >
+          试题篮
+          {paperBasket.length > 0 && (
+            <span
+              style={{
+                marginLeft: 8,
+                background: '#ff4d4f',
+                color: '#fff',
+                borderRadius: 10,
+                padding: '0 6px',
+                fontSize: 12,
+              }}
+            >
+              {paperBasket.length}
+            </span>
+          )}
+        </Button>
+      </div>
+
+      <Drawer
+        title={`试题篮（${paperBasket.length}）`}
+        placement="right"
+        width={460}
+        open={paperBasketOpen}
+        onClose={() => setPaperBasketOpen(false)}
+        extra={(
+          <Space>
+            <Button onClick={() => setPaperBasket([])} disabled={paperBasket.length === 0}>清空</Button>
+            <Button type="primary" onClick={handleOpenPaperSave} disabled={paperBasket.length === 0}>
+              保存到试卷
+            </Button>
+          </Space>
+        )}
+      >
+        {paperBasket.length === 0 ? (
+          <Empty description="暂无题目，请在卡片上点击加入试题篮" />
+        ) : (
+          <div>
+            {paperBasket.map((item, idx) => {
+              const q = item.question || {};
+              const typeInfo = QUESTION_TYPE_LABELS[q.questionType] || { label: q.questionType || '未知题型', color: 'default' };
+              const preview = getQuestionPreviewText(q);
+              const short = preview.length > 120 ? `${preview.slice(0, 120)}...` : preview;
+              return (
+                <div
+                  key={item.id}
+                  style={{
+                    display: 'flex',
+                    gap: 8,
+                    alignItems: 'flex-start',
+                    padding: '10px 0',
+                    borderBottom: '1px solid #f0f0f0',
+                  }}
+                >
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <Space size={6} style={{ marginBottom: 4 }}>
+                      <Tag color={typeInfo.color}>{typeInfo.label}</Tag>
+                      <Text type="secondary">{`第 ${idx + 1} 题`}</Text>
+                    </Space>
+                    <div style={{ fontSize: 13, color: '#333', lineHeight: 1.6 }}>
+                      {short}
+                    </div>
+                  </div>
+                  <Button type="text" danger size="small" onClick={() => handleRemoveFromPaperBasket(item.id)}>
+                    移除
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Drawer>
+
+      <Modal
+        title="保存到试卷"
+        open={paperSavingOpen}
+        onCancel={() => setPaperSavingOpen(false)}
+        onOk={handleSavePaper}
+        okText="保存"
+        cancelText="取消"
+        okButtonProps={{ loading: paperSaving }}
+      >
+        <Form form={paperSaveForm} layout="vertical">
+          {isPreviewFromQuestionBank && previewDoc?.id && (
+            <Form.Item label="保存方式">
+              <Radio.Group value={paperSaveMode} onChange={(e) => setPaperSaveMode(e.target.value)}>
+                <Radio value="new">新建试卷</Radio>
+                <Radio value="append_current">追加到当前试卷</Radio>
+              </Radio.Group>
+            </Form.Item>
+          )}
+          {paperSaveMode === 'new' && (
+            <>
+              <Form.Item name="name" label="试卷名称" rules={[{ required: true, message: '请输入试卷名称' }]}>
+                <Input placeholder="例如：高一函数专题卷" />
+              </Form.Item>
+              <Form.Item name="parentId" label="保存位置">
+                <TreeSelect
+                  style={{ width: '100%' }}
+                  treeData={[
+                    { title: '试卷管理（根目录）', value: '', key: '__root_save__', children: folderTreeData },
+                  ]}
+                  loadData={handleLoadFolderTreeData}
+                  placeholder="选择保存目录（默认当前目录）"
+                  allowClear
+                />
+              </Form.Item>
+            </>
+          )}
+          <Text type="secondary">{`将保存 ${paperBasket.length} 道题`}</Text>
+        </Form>
       </Modal>
 
       <Modal

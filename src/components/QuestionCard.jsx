@@ -58,6 +58,7 @@ function QuestionCard({
   addedToQuestionBank = false,
   previewSaveText = '保存本题',
   duplicateInBankId = '',
+  showSourceDocActions = true,
 }) {
   const {
     index, questionType, questionBody, answer, analysis, detailedSolution,
@@ -156,7 +157,7 @@ function QuestionCard({
       </Button>
     );
   }
-  if (hasSourceDoc) {
+  if (hasSourceDoc && showSourceDocActions) {
     const docPreviewUrl = `/api/documents/${sourceDocumentId}/preview-pdf/`;
     const docDownloadUrl = `/api/documents/${sourceDocumentId}/download/`;
     extraButtons.push(
