@@ -48,6 +48,9 @@
 
 .question-card {
   background: #fff;
+  border: 1px solid #e5e7eb;
+  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06);
+  border-radius: 10px;
 }
 
 /* 原地编辑状态下的题目卡片 */

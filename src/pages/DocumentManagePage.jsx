@@ -76,11 +76,14 @@ function DocumentManagePage() {
   const [showAnswer, setShowAnswer] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(true);
   const [showDetailed, setShowDetailed] = useState(true);
+  const [showMeta, setShowMeta] = useState(false);
   const [previewDirtyByIndex, setPreviewDirtyByIndex] = useState({});
   const [previewResultSavedByIndex, setPreviewResultSavedByIndex] = useState({});
   const [previewSavingResultIndex, setPreviewSavingResultIndex] = useState(null);
   const [previewSavedIdByIndex, setPreviewSavedIdByIndex] = useState({});
   const [previewSavingToBankIndex, setPreviewSavingToBankIndex] = useState(null);
+  const [previewMetaEditingIndex, setPreviewMetaEditingIndex] = useState(null);
+  const [previewMetaSaving, setPreviewMetaSaving] = useState(false);
   const [batchAddingToBank, setBatchAddingToBank] = useState(false);
   const [previewTaskId, setPreviewTaskId] = useState('');
   const [parsingId, setParsingId] = useState(null);
@@ -125,6 +128,7 @@ function DocumentManagePage() {
   const [editForm] = Form.useForm();
   const [parseForm] = Form.useForm();
   const [folderForm] = Form.useForm();
+  const [previewMetaForm] = Form.useForm();
   const currentFolderId = folderPath[folderPath.length - 1]?.id || '';
 
   const fetchData = useCallback(async () => {
@@ -542,6 +546,54 @@ function DocumentManagePage() {
   };
 
   const hasUnsavedResult = Object.values(previewDirtyByIndex).some(Boolean);
+  const openPreviewMetaEditor = (index) => {
+    const q = previewResult?.questions?.[index];
+    if (!q?.id) {
+      message.warning('该题未入库，暂不支持编辑描述和特征');
+      return;
+    }
+    previewMetaForm.setFieldsValue({
+      description: q.description || '',
+      features: (q.features || []).map((f) => [f?.[0] || '', f?.[1] || '']),
+    });
+    setPreviewMetaEditingIndex(index);
+  };
+  const closePreviewMetaEditor = () => {
+    setPreviewMetaEditingIndex(null);
+    previewMetaForm.resetFields();
+  };
+  const savePreviewMetaEditor = async () => {
+    if (previewMetaEditingIndex === null) return;
+    const q = previewResult?.questions?.[previewMetaEditingIndex];
+    if (!q?.id) return;
+    const values = await previewMetaForm.validateFields();
+    const features = (values.features || [])
+      .map((f) => [String(f?.[0] || '').trim(), String(f?.[1] || '').trim()])
+      .filter((f) => f[0] || f[1]);
+    setPreviewMetaSaving(true);
+    try {
+      await updateQuestion(q.id, {
+        description: values.description || '',
+        features,
+      });
+      setPreviewResult((prev) => {
+        if (!prev?.questions?.[previewMetaEditingIndex]) return prev;
+        const next = [...prev.questions];
+        next[previewMetaEditingIndex] = {
+          ...next[previewMetaEditingIndex],
+          description: values.description || '',
+          features,
+        };
+        return { ...prev, questions: next };
+      });
+      message.success('题目描述与特征已保存');
+      closePreviewMetaEditor();
+    } catch (err) {
+      message.error(err.response?.data?.error || '保存失败');
+    } finally {
+      setPreviewMetaSaving(false);
+    }
+  };
   const handleClosePreview = () => {
     const close = () => {
       setPreviewModalOpen(false);
@@ -554,6 +606,7 @@ function DocumentManagePage() {
       setPreviewSavingResultIndex(null);
       setPreviewSavingToBankIndex(null);
       setDuplicateInBankByIndex({});
+      closePreviewMetaEditor();
     };
     if (!hasUnsavedResult) {
       close();
@@ -1283,6 +1336,7 @@ function DocumentManagePage() {
                 <Switch checked={showAnswer} onChange={setShowAnswer} checkedChildren="答案" unCheckedChildren="答案" />
                 <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
                 <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
+                <Switch checked={showMeta} onChange={setShowMeta} checkedChildren="描述/特征" unCheckedChildren="描述/特征" />
                 <Tag color="blue">{`共 ${previewResult.questions.length} 题`}</Tag>
                 <Tag color={previewLatexErrorCount > 0 ? 'error' : 'success'}>
                   {`解析错误 ${previewLatexErrorCount}`}
@@ -1306,6 +1360,7 @@ function DocumentManagePage() {
                   showAnswer={showAnswer}
                   showAnalysis={showAnalysis}
                   showDetailed={showDetailed}
+                  showMeta={showMeta}
                   onFixLatex={(sectionKey, blockIndex, latex) => handleFixLatex(i, sectionKey, blockIndex, latex)}
                   previewSave={!!previewDirtyByIndex[i]}
                   previewSaveText={isPreviewFromQuestionBank ? '确认写回题库' : '保存结果'}
@@ -1316,11 +1371,49 @@ function DocumentManagePage() {
                   addingToQuestionBank={isPreviewFromQuestionBank ? false : previewSavingToBankIndex === i}
                   addedToQuestionBank={isPreviewFromQuestionBank ? true : !!previewSavedIdByIndex[i]}
                   duplicateInBankId={duplicateInBankByIndex[i] || ''}
+                  editable={isPreviewFromQuestionBank}
+                  onEdit={isPreviewFromQuestionBank ? () => openPreviewMetaEditor(i) : null}
                 />
               ))}
             </Space>
           )}
         </Spin>
+      </Modal>
+
+      <Modal
+        title="编辑题目描述与特征"
+        open={previewMetaEditingIndex !== null}
+        onCancel={closePreviewMetaEditor}
+        onOk={savePreviewMetaEditor}
+        okText="保存"
+        cancelText="取消"
+        okButtonProps={{ loading: previewMetaSaving }}
+        width={680}
+      >
+        <Form form={previewMetaForm} layout="vertical">
+          <Form.Item name="description" label="题目描述">
+            <Input.TextArea rows={3} placeholder="请输入题目描述" />
+          </Form.Item>
+          <Form.List name="features">
+            {(fields, { add, remove }) => (
+              <div>
+                <div style={{ marginBottom: 8, color: '#666' }}>特征</div>
+                {fields.map((field) => (
+                  <Space key={field.key} style={{ display: 'flex', marginBottom: 8 }} align="start">
+                    <Form.Item name={[field.name, 0]} style={{ marginBottom: 0 }}>
+                      <Input placeholder="特征标题" style={{ width: 180 }} />
+                    </Form.Item>
+                    <Form.Item name={[field.name, 1]} style={{ marginBottom: 0 }}>
+                      <Input.TextArea placeholder="特征描述" autoSize={{ minRows: 1, maxRows: 4 }} style={{ width: 360 }} />
+                    </Form.Item>
+                    <Button danger type="text" onClick={() => remove(field.name)}>删除</Button>
+                  </Space>
+                ))}
+                <Button type="dashed" onClick={() => add(['', ''])}>添加特征</Button>
+              </div>
+            )}
+          </Form.List>
+        </Form>
       </Modal>
 
       {/* 编辑弹窗 */}

@@ -39,6 +39,7 @@ function QuestionCard({
   showAnswer = true,
   showAnalysis = true,
   showDetailed = false,
+  showMeta = false,
   onDelete,
   deletable = false,
   previewSave = false,
@@ -216,7 +217,7 @@ function QuestionCard({
       }
       extra={extraButtons.length ? <Space size="small">{extraButtons}</Space> : null}
     >
-      {(description || (kpDisplay && kpDisplay.length > 0) || (qtDisplay && qtDisplay.length > 0) || featureList.length > 0) && (
+      {showMeta && (description || (kpDisplay && kpDisplay.length > 0) || (qtDisplay && qtDisplay.length > 0) || featureList.length > 0) && (
         <div style={{ marginBottom: 8, padding: '6px 0', borderBottom: '1px solid #f0f0f0', fontSize: 13 }}>
           {description && (
             <div style={{ color: '#666', marginBottom: 4 }}>

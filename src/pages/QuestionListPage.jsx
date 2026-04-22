@@ -143,6 +143,7 @@ function QuestionListPage() {
   const [showAnswer, setShowAnswer] = useState(true);
   const [showAnalysis, setShowAnalysis] = useState(false);
   const [showDetailed, setShowDetailed] = useState(false);
+  const [showMeta, setShowMeta] = useState(false);
   const [editQuestionId, setEditQuestionId] = useState(null);
   const [selectedQuestionIds, setSelectedQuestionIds] = useState(new Set());
 
@@ -412,6 +413,7 @@ function QuestionListPage() {
             <Switch checked={showAnswer} onChange={setShowAnswer} checkedChildren="答案" unCheckedChildren="答案" />
             <Switch checked={showAnalysis} onChange={setShowAnalysis} checkedChildren="分析" unCheckedChildren="分析" />
             <Switch checked={showDetailed} onChange={setShowDetailed} checkedChildren="详解" unCheckedChildren="详解" />
+            <Switch checked={showMeta} onChange={setShowMeta} checkedChildren="描述/特征" unCheckedChildren="描述/特征" />
           </Space>
         </div>
       </Card>
@@ -444,6 +446,7 @@ function QuestionListPage() {
                         showAnswer={showAnswer}
                         showAnalysis={showAnalysis}
                         showDetailed={showDetailed}
+                        showMeta={showMeta}
                         status={q.status}
                         deletable
                         onDelete={() => handleDelete(q.id)}
